@@ -113,8 +113,10 @@ const CameraScreen = ({ navigation }) => {
                 facing="back"
                 enableTorch={torchEnabled}
                 onCameraReady={handleCameraReady}
-            >
-                {/* Card alignment overlay */}
+            />
+
+            {/* Card alignment overlay */}
+            <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
                 <CardOverlay />
 
                 {/* Top controls */}
@@ -145,7 +147,7 @@ const CameraScreen = ({ navigation }) => {
                     {/* Placeholder for symmetry */}
                     <View style={styles.sideButton} />
                 </View>
-            </CameraView>
+            </View>
         </View>
     );
 };
