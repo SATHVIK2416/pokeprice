@@ -6,8 +6,8 @@ import {
     Image,
     StyleSheet,
     TouchableOpacity,
-    SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { performScan, resetScan } from '../store/scanSlice';
