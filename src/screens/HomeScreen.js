@@ -6,7 +6,6 @@ import {
     StyleSheet,
     TouchableOpacity,
     SafeAreaView,
-    StatusBar,
     FlatList,
     Dimensions,
 } from 'react-native';
@@ -42,8 +41,6 @@ const HomeScreen = ({ navigation }) => {
 
     return (
         <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
-
             {/* Header */}
             <View style={styles.header}>
                 <Text style={styles.appTitle}>PokéPrice</Text>

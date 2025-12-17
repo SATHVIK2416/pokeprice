@@ -22,6 +22,7 @@ const CameraScreen = ({ navigation }) => {
     const cameraRef = useRef(null);
     const [permission, requestPermission] = useCameraPermissions();
     const [isCapturing, setIsCapturing] = useState(false);
+    const [torchEnabled, setTorchEnabled] = useState(false);
 
     // Request permission on mount
     useEffect(() => {
@@ -58,7 +59,7 @@ const CameraScreen = ({ navigation }) => {
     const handlePickImage = async () => {
         try {
             const result = await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: ImagePicker.MediaTypeOptions.Images,
+                mediaTypes: ['images'],
                 allowsEditing: true,
                 aspect: [2.5, 3.5], // Card aspect ratio
                 quality: 0.8,
@@ -75,23 +76,16 @@ const CameraScreen = ({ navigation }) => {
     };
 
     const handleToggleFlash = () => {
-        dispatch(toggleFlash());
+        setTorchEnabled(!torchEnabled);
     };
 
     const handleGoBack = () => {
         navigation.goBack();
     };
 
-    // Flash icon based on mode
+    // Flash icon based on torch state
     const getFlashIcon = () => {
-        switch (flashMode) {
-            case 'on':
-                return 'flash';
-            case 'auto':
-                return 'flash-outline';
-            default:
-                return 'flash-off';
-        }
+        return torchEnabled ? 'flash' : 'flash-off';
     };
 
     // Permission not granted
@@ -117,7 +111,7 @@ const CameraScreen = ({ navigation }) => {
                 ref={cameraRef}
                 style={styles.camera}
                 facing="back"
-                flash={flashMode}
+                enableTorch={torchEnabled}
                 onCameraReady={handleCameraReady}
             >
                 {/* Card alignment overlay */}
