@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-multipart
+# torch  <-- Commenting out heavy ML libs to ensure server starts first, user can install later if needed for real model
+# torchvision
+pillow
+pydantic
+requests
