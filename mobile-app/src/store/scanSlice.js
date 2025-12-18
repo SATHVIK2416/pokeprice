@@ -5,7 +5,7 @@ import { preprocessImage } from '../services/imageService';
 import { saveScanToHistory } from '../services/storageService';
 
 // Use mock API for development (set to false when backend is ready)
-const USE_MOCK_API = true;
+const USE_MOCK_API = false;
 
 // Async thunk for scanning a card
 export const performScan = createAsyncThunk(

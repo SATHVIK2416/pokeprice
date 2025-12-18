@@ -8,7 +8,7 @@ from io import BytesIO
 # Configuration
 API_KEY = "056c689c-529f-4a26-9259-9b42c55deefc"
 output_dir = "data"
-SET_QUERY = "set.id:base1" # Downloading Base Set as an example. Change to "set.series:Base" or remove params for all.
+SET_QUERY = "set.series:Base" # Downloads all Classic sets (Base, Jungle, Fossil, Rocket, etc.)
 
 headers = {
     "X-Api-Key": API_KEY

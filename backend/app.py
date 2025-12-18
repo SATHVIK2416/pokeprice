@@ -6,6 +6,8 @@ import uvicorn
 import random
 
 import os
+import io
+from PIL import Image
 
 # Import our model
 # Note: we wrap in try-except in case torch/dependencies are missing in dev environment
