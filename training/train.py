@@ -66,7 +66,7 @@ def train_model():
         model.train()
         running_loss = 0.0
         
-        for inputs, labels in train_loader:
+        for i, (inputs, labels) in enumerate(train_loader):
             inputs, labels = inputs.to(device), labels.to(device)
 
             optimizer.zero_grad()
@@ -76,6 +76,9 @@ def train_model():
             optimizer.step()
 
             running_loss += loss.item() * inputs.size(0)
+            
+            if (i + 1) % 10 == 0:
+                print(f' Epoch {epoch+1} Batch {i+1}/{len(train_loader)} Loss: {loss.item():.4f}')
 
         epoch_loss = running_loss / len(train_dataset)
         print(f'Epoch {epoch+1}/{NUM_EPOCHS} Loss: {epoch_loss:.4f}')
@@ -94,15 +97,13 @@ def train_model():
 
         print(f'Validation Accuracy: {100 * correct / total:.2f}%')
 
-    # Save Model
-    os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
-    
-    # Save both state_dict and class names
-    torch.save({
-        'model_state_dict': model.state_dict(),
-        'classes': full_dataset.classes
-    }, MODEL_PATH)
-    print(f"Model saved to {MODEL_PATH}")
+        # Save Model Checkpoint
+        os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
+        torch.save({
+            'model_state_dict': model.state_dict(),
+            'classes': full_dataset.classes
+        }, MODEL_PATH)
+        print(f"Model saved to {MODEL_PATH}")
 
 if __name__ == '__main__':
     train_model()
