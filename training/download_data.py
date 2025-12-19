@@ -8,7 +8,13 @@ from io import BytesIO
 # Configuration
 API_KEY = "056c689c-529f-4a26-9259-9b42c55deefc"
 output_dir = "data"
-SET_QUERY = 'set.name:"Neo Destiny"' # Search by name to avoid ID issues
+SET_QUERIES = [
+    'set.name:"Southern Islands"',
+    'set.name:"Legendary Collection"',
+    'set.name:"Expedition Base Set"',
+    'set.name:"Aquapolis"',
+    'set.name:"Skyridge"'
+]
 
 headers = {
     "X-Api-Key": API_KEY
@@ -46,69 +52,66 @@ def download_image(card):
         print(f"Error processing {card.get('id', 'unknown')}: {e}")
 
 def main():
-    print(f"Starting download from Pokémon TCG API...")
+    print(f"Starting bulk download from Pokémon TCG API...")
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
 
-    page = 1
     total_cards = 0
-    
-    while True:
-        print(f"Fetching page {page}...")
-        try:
-            params = {
-                "page": page,
-                "pageSize": 10,
-                "q": SET_QUERY 
-            }
-            for attempt in range(5):
-                with requests.Session() as session: # Use session for better connection handling
-                    response = session.get("https://api.pokemontcg.io/v2/cards", headers=headers, params=params)
-                
-                if response.status_code == 200:
-                    break
-                elif response.status_code == 504:
-                    wait_time = (attempt + 1) * 20
-                    print(f"504 Timeout. Retrying in {wait_time}s...")
-                    time.sleep(wait_time)
+
+    for query in SET_QUERIES:
+        print(f"\n--- Processing Set: {query} ---")
+        page = 1
+        
+        while True:
+            print(f"Fetching page {page}...")
+            try:
+                params = {
+                    "page": page,
+                    "pageSize": 10, # Reduced to avoid timeouts
+                    "q": query 
+                }
+                for attempt in range(5):
+                    with requests.Session() as session: 
+                        response = session.get("https://api.pokemontcg.io/v2/cards", headers=headers, params=params)
+                    
+                    if response.status_code == 200:
+                        break
+                    elif response.status_code == 504:
+                        wait_time = (attempt + 1) * 20
+                        print(f"504 Timeout. Retrying in {wait_time}s...")
+                        time.sleep(wait_time)
+                    else:
+                        print(f"API Request Failed: {response.status_code}")
+                        print(f"Response: {response.text[:200]}")
+                        break
                 else:
-                    print(f"API Request Failed: {response.status_code}")
-                    print(f"Response: {response.text[:200]}")
+                    print("Failed after 5 retries. Skipping page.")
                     break
-            else:
-                # If loop finishes without break, we failed all retries
-                print("Failed after 5 retries. Skipping page.")
+
+                if response.status_code != 200:
+                    break
+                    
+                data = response.json()
+                cards = data.get('data', [])
+                
+                if not cards:
+                    print(f"No more cards found for {query}.")
+                    break
+                
+                # Download images in parallel
+                with ThreadPoolExecutor(max_workers=8) as executor:
+                    executor.map(download_image, cards)
+                
+                total_cards += len(cards)
+                page += 1
+                
+            except Exception as e:
+                print(f"API Error: {e}")
                 break
 
-            if response.status_code != 200:
-                break
-                
-            data = response.json()
-            
-            cards = data.get('data', [])
-            if not cards:
-                break
-            
-            # Download images in parallel
-            with ThreadPoolExecutor(max_workers=8) as executor:
-                executor.map(download_image, cards)
-            
-            total_cards += len(cards)
-            
-            # Check if we've reached the end
-            # if len(cards) < params["pageSize"]:
-            #     break
-            pass
-                
-            page += 1
-            
-        except Exception as e:
-            print(f"API Error: {e}")
-            break
-
-    print(f"Download complete! Total cards: {total_cards}")
+    print(f"Bulk download complete! Total cards: {total_cards}")
     print(f"Data saved to: {os.path.abspath(output_dir)}")
-    print("Note: Since we only have 1 official image per card, you'll need heavy augmentation or more data for robust training.")
+    print("Note: Augmentation is required for training.")
 
 if __name__ == "__main__":
     main()

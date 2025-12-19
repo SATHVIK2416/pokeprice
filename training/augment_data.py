@@ -66,7 +66,7 @@ def main():
         # Check if already augmented
         existing_aug = [f for f in os.listdir(class_dir) if 'aug_' in f]
         if len(existing_aug) >= AUGMENTATIONS_PER_IMAGE:
-            print(f"Skipping {cls}: Already augmented.")
+            # print(f"Skipping {cls}: Already augmented.")
             continue
             
         # Clean up previous augmentations to avoid duplicates if run multiple times
