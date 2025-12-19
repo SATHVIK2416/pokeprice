@@ -8,7 +8,7 @@ from io import BytesIO
 # Configuration
 API_KEY = "056c689c-529f-4a26-9259-9b42c55deefc"
 output_dir = "data"
-SET_QUERY = "set.id:neo2" # Downloads Neo Discovery (Part 2 of Neo Series)
+SET_QUERY = 'set.name:"Neo Revelation"' # Search by name to avoid ID issues
 
 headers = {
     "X-Api-Key": API_KEY
@@ -58,17 +58,17 @@ def main():
         try:
             params = {
                 "page": page,
-                "pageSize": 250,
+                "pageSize": 10,
                 "q": SET_QUERY 
             }
-            for attempt in range(3):
+            for attempt in range(5):
                 with requests.Session() as session: # Use session for better connection handling
                     response = session.get("https://api.pokemontcg.io/v2/cards", headers=headers, params=params)
                 
                 if response.status_code == 200:
                     break
                 elif response.status_code == 504:
-                    wait_time = (attempt + 1) * 5
+                    wait_time = (attempt + 1) * 20
                     print(f"504 Timeout. Retrying in {wait_time}s...")
                     time.sleep(wait_time)
                 else:
@@ -77,7 +77,7 @@ def main():
                     break
             else:
                 # If loop finishes without break, we failed all retries
-                print("Failed after 3 retries. Skipping page.")
+                print("Failed after 5 retries. Skipping page.")
                 break
 
             if response.status_code != 200:
