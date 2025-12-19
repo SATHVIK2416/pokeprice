@@ -8,7 +8,7 @@ from io import BytesIO
 # Configuration
 API_KEY = "056c689c-529f-4a26-9259-9b42c55deefc"
 output_dir = "data"
-SET_QUERY = "set.series:Base" # Downloads all Classic sets (Base, Jungle, Fossil, Rocket, etc.)
+SET_QUERY = "set.id:neo2" # Downloads Neo Discovery (Part 2 of Neo Series)
 
 headers = {
     "X-Api-Key": API_KEY
@@ -61,11 +61,26 @@ def main():
                 "pageSize": 250,
                 "q": SET_QUERY 
             }
-            response = requests.get("https://api.pokemontcg.io/v2/cards", headers=headers, params=params)
-            
+            for attempt in range(3):
+                with requests.Session() as session: # Use session for better connection handling
+                    response = session.get("https://api.pokemontcg.io/v2/cards", headers=headers, params=params)
+                
+                if response.status_code == 200:
+                    break
+                elif response.status_code == 504:
+                    wait_time = (attempt + 1) * 5
+                    print(f"504 Timeout. Retrying in {wait_time}s...")
+                    time.sleep(wait_time)
+                else:
+                    print(f"API Request Failed: {response.status_code}")
+                    print(f"Response: {response.text[:200]}")
+                    break
+            else:
+                # If loop finishes without break, we failed all retries
+                print("Failed after 3 retries. Skipping page.")
+                break
+
             if response.status_code != 200:
-                print(f"API Request Failed: {response.status_code}")
-                print(f"Response: {response.text[:200]}")
                 break
                 
             data = response.json()
@@ -81,8 +96,9 @@ def main():
             total_cards += len(cards)
             
             # Check if we've reached the end
-            if len(cards) < 250:
-                break
+            # if len(cards) < params["pageSize"]:
+            #     break
+            pass
                 
             page += 1
             
