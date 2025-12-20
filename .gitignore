@@ -26,8 +26,8 @@ training/data/
 training/data_aug/
 
 # Model Artifacts
-backend/model/*.pt
-backend/model/*.pth
+# backend/model/*.pt
+# backend/model/*.pth
 
 # User Uploads
 uploaded_image_*
