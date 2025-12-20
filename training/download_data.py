@@ -9,7 +9,6 @@ from io import BytesIO
 API_KEY = "056c689c-529f-4a26-9259-9b42c55deefc"
 output_dir = "data"
 SET_QUERIES = [
-    'set.name:"Southern Islands"',
     'set.name:"Legendary Collection"',
     'set.name:"Expedition Base Set"',
     'set.name:"Aquapolis"',
@@ -61,34 +60,44 @@ def main():
     for query in SET_QUERIES:
         print(f"\n--- Processing Set: {query} ---")
         page = 1
+        current_page_size = 25 # Start with optimization
         
         while True:
-            print(f"Fetching page {page}...")
+            print(f"Fetching page {page} (size={current_page_size})...")
             try:
                 params = {
                     "page": page,
-                    "pageSize": 10, # Reduced to avoid timeouts
+                    "pageSize": current_page_size,
                     "q": query 
                 }
+                
+                success = False
                 for attempt in range(5):
                     with requests.Session() as session: 
                         response = session.get("https://api.pokemontcg.io/v2/cards", headers=headers, params=params)
                     
                     if response.status_code == 200:
+                        success = True
                         break
                     elif response.status_code == 504:
-                        wait_time = (attempt + 1) * 20
-                        print(f"504 Timeout. Retrying in {wait_time}s...")
-                        time.sleep(wait_time)
+                        print(f"504 Timeout on attempt {attempt+1}.")
+                        if current_page_size > 10:
+                            print("Reducing page size to 10 for stability...")
+                            current_page_size = 10
+                            params["pageSize"] = 10
+                            # Don't wait, just retry immediately with smaller size
+                            continue
+                        else:
+                            wait_time = (attempt + 1) * 20
+                            print(f"Retrying in {wait_time}s...")
+                            time.sleep(wait_time)
                     else:
                         print(f"API Request Failed: {response.status_code}")
                         print(f"Response: {response.text[:200]}")
                         break
-                else:
-                    print("Failed after 5 retries. Skipping page.")
-                    break
-
-                if response.status_code != 200:
+                
+                if not success:
+                    print("Failed after retries. Skipping page.")
                     break
                     
                 data = response.json()
