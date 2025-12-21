@@ -1,7 +1,7 @@
 // Constants and configuration for the PokéPrice app
 
 // API Configuration
-export const API_BASE_URL = 'https://api.pokeprice.example.com'; // Replace with actual backend URL
+export const API_BASE_URL = 'http://10.0.2.2:8000'; // Android Emulator Localhost
 export const API_ENDPOINTS = {
     SCAN: '/scan',
 };

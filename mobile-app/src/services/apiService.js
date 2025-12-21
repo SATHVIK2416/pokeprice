@@ -20,7 +20,7 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
         const type = match ? `image/${match[1]}` : 'image/jpeg';
 
         // Append the image file
-        formData.append('image', {
+        formData.append('file', {
             uri: imageUri,
             name: filename,
             type: type,
@@ -48,10 +48,10 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
                             data: {
                                 cardName: response.card_name,
                                 variant: response.variant,
-                                price: response.price,
+                                price: response.price_usd,
                                 currency: response.currency || 'USD',
                                 confidence: response.confidence,
-                                imageUrl: response.image_url,
+                                imageUrl: response.image_url || imageUri, // Change: Use local URI as fallback
                             },
                         });
                     } catch (parseError) {

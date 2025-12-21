@@ -71,19 +71,25 @@ async def scan_card(file: UploadFile = File(...)):
             print(f"Prediction: {card_name} ({confidence:.4f})")
             
             # Get Top 3 for debugging context
-            with torch.no_grad():
-                img_tensor = model.transform(Image.open(io.BytesIO(contents)).convert('RGB')).unsqueeze(0).to(model.device)
-                outputs = model.backbone(img_tensor)
-                probs = torch.nn.functional.softmax(outputs, dim=1)
-                top3_prob, top3_idx = torch.topk(probs, 3)
+            # Get Top 3 for debugging context (Safe Mode)
+            try:
+                with torch.no_grad():
+                    img_tensor = model.transform(Image.open(io.BytesIO(contents)).convert('RGB')).unsqueeze(0).to(model.device)
+                    outputs = model.backbone(img_tensor)
+                    probs = torch.nn.functional.softmax(outputs, dim=1)
+                    top3_prob, top3_idx = torch.topk(probs, 3)
+                    
+                    print("Top 3 Predictions:")
+                    for i in range(3):
+                        idx = top3_idx[0][i].item()
+                        prob = top3_prob[0][i].item()
+                        cls = model.classes[idx]
+                        print(f"  {i+1}: {cls} ({prob:.4f})")
+            except Exception as debug_err:
+                print(f"Debug logging failed (non-fatal): {debug_err}")
                 
-                print("Top 3 Predictions:")
-                for i in range(3):
-                    idx = top3_idx[0][i].item()
-                    prob = top3_prob[0][i].item()
-                    cls = model.classes[idx]
-                    print(f"  {i+1}: {cls} ({prob:.4f})")
         except Exception as e:
+            print(f"Prediction Error: {e}")
             raise HTTPException(status_code=500, detail=str(e))
     else:
         # Mock Inference
