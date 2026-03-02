@@ -9,7 +9,7 @@ from io import BytesIO
 API_KEY = "056c689c-529f-4a26-9259-9b42c55deefc"
 output_dir = "data"
 SET_QUERIES = [
-    'set.name:"Aquapolis"',
+    'set.name:"Neo Destiny"',
     'set.name:"Skyridge"'
 ]
 
