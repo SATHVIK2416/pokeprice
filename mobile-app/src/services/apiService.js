@@ -22,6 +22,7 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
         // Append the image file
         formData.append('file', {
             uri: imageUri,
+            
             name: filename,
             type: type,
         });
