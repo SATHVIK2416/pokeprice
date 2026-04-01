@@ -1,19 +1,28 @@
 """
-Import Kaggle Pokémon TCG dataset images into the existing data/ directory structure.
+Import ALL Pokémon TCG card images from Kaggle dataset into the existing data/ structure.
 
-Kaggle naming:  {card-name}-{set-slug}-{number}.jpg
-Our naming:     {setId}-{number}_{CardName}/official.png
+Kaggle naming examples:
+  charizard-base-set-4.jpg          -> base-set/
+  dark-raichu-base-set-2-83.jpg     -> base-set-2/
+  bounce-energy-skyridge-sk-142.jpg -> skyridge/
+  pikachu-151-26.jpg                -> 151/
+  erika-gym-heroes-16.jpg           -> gym-heroes/
 
-This script maps Kaggle files to the correct set IDs and creates class folders
-matching the existing convention. It skips cards whose folders already exist.
+Our folder format: {setSlug}-{number}_{CardName}/official.png
+
+Algorithm:
+  - For each set folder, convert set slug to a key (e.g. "gym-heroes" -> "gym-heroes")
+  - For each file, strip the set slug + trailing number to get card name and number
+  - Create folder: {setSlug}-{number}_{CardName}/official.png
+  - Skip if folder already exists with an official image
 """
 
 import os
 import re
 import shutil
 from PIL import Image
+from concurrent.futures import ThreadPoolExecutor
 
-# --- Configuration ---
 KAGGLE_BASE = os.path.join(
     os.path.expanduser("~"),
     ".cache", "kagglehub", "datasets", "ellimaaac",
@@ -21,98 +30,133 @@ KAGGLE_BASE = os.path.join(
 )
 DATA_DIR = "data"
 
-# Mapping from Kaggle folder names to our set ID prefixes and slug patterns
-# slug_pattern: regex to extract (card_name, number) from the Kaggle filename
-SETS_TO_IMPORT = [
-    {
-        "kaggle_folder": "neo-destiny",
-        "set_id": "neo4",
-        "slug_pattern": r"^(.+)-neo-destiny-(\d+)\.jpg$",
-    },
-    {
-        "kaggle_folder": "skyridge",
-        "set_id": "ecard3",
-        "slug_pattern": r"^(.+)-skyridge-sk-(\d+)\.jpg$",
-    },
-]
 
-def clean_card_name(raw_name: str) -> str:
-    """Convert slug like 'dark-ampharos' to 'Dark Ampharos'."""
-    return raw_name.replace("-", " ").title()
+def parse_filename(filename: str, set_slug: str):
+    """
+    Parse a Kaggle image filename to extract (card_name, card_number).
 
-def safe_folder_name(name: str) -> str:
-    """Remove characters that cause filesystem issues."""
+    Strategies tried in order:
+    1. Exact slug match: '{card-name}-{set-slug}-{number}.jpg'
+    2. Slug with prefix code: '{card-name}-{set-slug}-{code}-{number}.jpg'  (e.g. sk-, dp-, hgss-)
+    3. Short-name match: take last token as number, everything else as name (fallback)
+    """
+    stem = os.path.splitext(filename)[0]  # remove .jpg
+
+    # Escape the set slug for regex (it may contain hyphens)
+    escaped_slug = re.escape(set_slug)
+
+    # Strategy 1: {name}-{slug}-{number}  e.g. charizard-base-set-4
+    m = re.match(rf'^(.+)-{escaped_slug}-(\w+)$', stem)
+    if m:
+        return m.group(1), m.group(2)
+
+    # Strategy 2: {name}-{slug}-{code}-{number}  e.g. bounce-energy-skyridge-sk-142
+    # (already handled by strategy 1 if slug includes the prefix)
+
+    # Strategy 3: fallback — last token is number, rest is name
+    parts = stem.rsplit('-', 1)
+    if len(parts) == 2 and parts[1].isdigit():
+        return parts[0], parts[1]
+
+    # Can't parse
+    return None, None
+
+
+def clean_card_name(raw: str) -> str:
+    """Convert 'dark-raichu' -> 'Dark Raichu'"""
+    return raw.replace('-', ' ').title()
+
+
+def safe_name(name: str) -> str:
+    """Remove filesystem-unsafe characters."""
     return "".join(c for c in name if c.isalnum() or c in (' ', '-', '_')).strip()
 
-def import_set(config: dict) -> int:
-    kaggle_dir = os.path.join(KAGGLE_BASE, config["kaggle_folder"])
-    set_id = config["set_id"]
-    pattern = re.compile(config["slug_pattern"])
 
-    if not os.path.isdir(kaggle_dir):
-        print(f"WARNING: Kaggle folder not found: {kaggle_dir}")
-        return 0
+def import_file(args):
+    src, class_dir = args
+    if os.path.isdir(class_dir) and any(
+        f for f in os.listdir(class_dir) if not f.startswith('aug_')
+    ):
+        return 'skip'
+    try:
+        os.makedirs(class_dir, exist_ok=True)
+        dst = os.path.join(class_dir, 'official.png')
+        img = Image.open(src).convert('RGB')
+        img.save(dst, 'PNG')
+        return 'import'
+    except Exception as e:
+        return f'error:{e}'
 
-    files = sorted(os.listdir(kaggle_dir))
-    imported = 0
-    skipped = 0
+
+def import_set(set_slug: str):
+    kaggle_dir = os.path.join(KAGGLE_BASE, set_slug)
+    files = sorted(f for f in os.listdir(kaggle_dir)
+                   if f.lower().endswith(('.jpg', '.jpeg', '.png')))
+
+    tasks = []
+    unparsed = []
 
     for fname in files:
-        match = pattern.match(fname)
-        if not match:
-            print(f"  SKIP (no match): {fname}")
+        raw_name, number = parse_filename(fname, set_slug)
+        if raw_name is None:
+            unparsed.append(fname)
             continue
 
-        raw_name, number = match.groups()
         card_name = clean_card_name(raw_name)
-        safe_name = safe_folder_name(card_name)
-        folder_name = f"{set_id}-{number}_{safe_name}"
+        folder_name = f"{set_slug}-{number}_{safe_name(card_name)}"
         class_dir = os.path.join(DATA_DIR, folder_name)
-
-        # Check if we already have this card
-        if os.path.isdir(class_dir) and any(
-            f for f in os.listdir(class_dir) if not f.startswith("aug_")
-        ):
-            skipped += 1
-            continue
-
-        # Create folder and copy image as official.png
-        os.makedirs(class_dir, exist_ok=True)
         src = os.path.join(kaggle_dir, fname)
-        dst = os.path.join(class_dir, "official.png")
+        tasks.append((src, class_dir))
 
-        try:
-            # Convert JPEG to PNG to match existing convention
-            img = Image.open(src).convert("RGB")
-            img.save(dst, "PNG")
-            imported += 1
-            print(f"  Imported: {folder_name}")
-        except Exception as e:
-            print(f"  ERROR importing {fname}: {e}")
+    imported = skipped = errors = 0
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for result in ex.map(import_file, tasks):
+            if result == 'import':
+                imported += 1
+            elif result == 'skip':
+                skipped += 1
+            else:
+                errors += 1
 
-    return imported, skipped
+    return imported, skipped, errors, len(unparsed)
+
 
 def main():
-    print("=== Kaggle Dataset Import ===\n")
     os.makedirs(DATA_DIR, exist_ok=True)
 
-    total_imported = 0
-    total_skipped = 0
+    all_sets = sorted(os.listdir(KAGGLE_BASE))
+    # Sets already fully handled
+    already_done = {
+        'neo-destiny', 'skyridge',    # imported individually last session
+    }
+    # Skip lookup: sets whose data already exists under different naming (our API IDs)
+    # We'll still try to import them; the skip logic handles duplicates
+    sets_to_process = [s for s in all_sets if os.path.isdir(os.path.join(KAGGLE_BASE, s))]
 
-    for config in SETS_TO_IMPORT:
-        set_name = config["kaggle_folder"]
-        set_id = config["set_id"]
-        print(f"\n--- {set_name} (→ {set_id}) ---")
-        imported, skipped = import_set(config)
+    print(f"=== Import All Kaggle Sets ===")
+    print(f"Processing {len(sets_to_process)} sets...\n")
+
+    total_imported = total_skipped = total_errors = total_unparsed = 0
+
+    for i, set_slug in enumerate(sets_to_process, 1):
+        imported, skipped, errors, unparsed = import_set(set_slug)
         total_imported += imported
         total_skipped += skipped
-        print(f"  Result: {imported} imported, {skipped} skipped (already exist)")
+        total_errors += errors
+        total_unparsed += unparsed
 
-    print(f"\n=== Done! Total: {total_imported} imported, {total_skipped} skipped ===")
+        status = f"+{imported} new" if imported else "all exist"
+        print(f"[{i:3}/{len(sets_to_process)}] {set_slug:<50} {status} | skip={skipped} err={errors} unparsed={unparsed}")
 
-    # Verification: count total classes
+    print(f"\n=== Done ===")
+    print(f"Imported:  {total_imported}")
+    print(f"Skipped:   {total_skipped} (already exist)")
+    print(f"Errors:    {total_errors}")
+    print(f"Unparsed:  {total_unparsed} (filename pattern unclear)")
+
     all_classes = [d for d in os.listdir(DATA_DIR) if os.path.isdir(os.path.join(DATA_DIR, d))]
-    print(f"Total classes in data/: {len(all_classes)}")
+    print(f"\nTotal classes in data/: {len(all_classes)}")
 
-if __name__ == "__main__":
+
+if __name__ == '__main__':
     main()
