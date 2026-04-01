@@ -9,19 +9,15 @@ import os
 import io
 from PIL import Image
 
-# Import our model
-# Note: we wrap in try-except in case torch/dependencies are missing in dev environment
-try:
-    from model.model import CardClassifier
-    # Get absolute path to model file
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-    model_path = os.path.join(BASE_DIR, "model", "card_model.pt")
-    
-    model = CardClassifier(model_path=model_path)
-    MODEL_AVAILABLE = True
-except ImportError:
-    MODEL_AVAILABLE = False
-    print("Warning: Torch/Model dependencies missing. Running in Mock Mode.")
+import torch
+import requests
+from model.model import CardClassifier
+
+# Get absolute path to model file
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+model_path = os.path.join(BASE_DIR, "model", "card_model.pt")
+
+model = CardClassifier(model_path=model_path)
 
 app = FastAPI(title="PokéPrice API")
 
@@ -42,15 +38,21 @@ class ScanResponse(BaseModel):
     price_usd: float
     currency: str = "USD"
 
-# Mock Pricing Service
-def get_mock_price(card_name):
-    prices = {
-        "Charizard": 350.0,
-        "Pikachu": 50.0,
-        "Blastoise": 420.0,
-        "Mewtwo": 45.0,
-    }
-    return prices.get(card_name, random.uniform(10.0, 100.0))
+# Pricing Service
+def get_price(card_name):
+    try:
+        response = requests.get(f"https://api.pokemontcg.io/v2/cards?q=name:\"{card_name}\"")
+        if response.status_code == 200:
+            data = response.json().get('data', [])
+            if data and 'tcgplayer' in data[0] and 'prices' in data[0]['tcgplayer']:
+                prices = data[0]['tcgplayer']['prices']
+                if 'holofoil' in prices:
+                    return prices['holofoil'].get('market', 0.0)
+                elif 'normal' in prices:
+                    return prices['normal'].get('market', 0.0)
+    except Exception as e:
+        print(f"Pricing API Error: {e}")
+    return 0.0
 
 @app.get("/")
 def home():
@@ -63,44 +65,37 @@ async def scan_card(file: UploadFile = File(...)):
     
     contents = await file.read()
     
-    if MODEL_AVAILABLE: # Running real inference
+    try:
+        card_name, confidence = model.predict(contents)
+        
+        # Debug logging
+        print(f"Prediction: {card_name} ({confidence:.4f})")
+        
+        # Get Top 3 for debugging context (Safe Mode)
         try:
-            card_name, confidence = model.predict(contents)
-            
-            # Debug logging
-            print(f"Prediction: {card_name} ({confidence:.4f})")
-            
-            # Get Top 3 for debugging context
-            # Get Top 3 for debugging context (Safe Mode)
-            try:
-                with torch.no_grad():
-                    img_tensor = model.transform(Image.open(io.BytesIO(contents)).convert('RGB')).unsqueeze(0).to(model.device)
-                    outputs = model.backbone(img_tensor)
-                    probs = torch.nn.functional.softmax(outputs, dim=1)
-                    top3_prob, top3_idx = torch.topk(probs, 3)
-                    
-                    print("Top 3 Predictions:")
-                    for i in range(3):
-                        idx = top3_idx[0][i].item()
-                        prob = top3_prob[0][i].item()
-                        cls = model.classes[idx]
-                        print(f"  {i+1}: {cls} ({prob:.4f})")
-            except Exception as debug_err:
-                print(f"Debug logging failed (non-fatal): {debug_err}")
+            with torch.no_grad():
+                img_tensor = model.transform(Image.open(io.BytesIO(contents)).convert('RGB')).unsqueeze(0).to(model.device)
+                outputs = model.backbone(img_tensor)
+                probs = torch.nn.functional.softmax(outputs, dim=1)
+                top3_prob, top3_idx = torch.topk(probs, 3)
                 
-        except Exception as e:
-            print(f"Prediction Error: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
-    else:
-        # Mock Inference
-        mock_classes = ["Charizard", "Pikachu", "Blastoise", "Mewtwo"]
-        card_name = random.choice(mock_classes)
-        confidence = random.uniform(0.85, 0.99)
-    
+                print("Top 3 Predictions:")
+                for i in range(3):
+                    idx = top3_idx[0][i].item()
+                    prob = top3_prob[0][i].item()
+                    cls = model.classes[idx]
+                    print(f"  {i+1}: {cls} ({prob:.4f})")
+        except Exception as debug_err:
+            print(f"Debug logging failed (non-fatal): {debug_err}")
+            
+    except Exception as e:
+        print(f"Prediction Error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
     # Parse clean name from folder structure (e.g. "base1-4_Charizard" -> "Charizard")
     clean_name = card_name.split('_')[-1] if '_' in card_name else card_name
     
-    price = get_mock_price(clean_name)
+    price = get_price(clean_name)
     
     return ScanResponse(
         card_name=clean_name,

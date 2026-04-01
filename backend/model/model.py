@@ -18,12 +18,7 @@ class CardClassifier(nn.Module):
         if model_path and os.path.exists(model_path):
             self._load_weights(model_path)
         else:
-            # Fallback/Mock initialization if no model found
-            print("Warning: Model file not found. Initializing specific mock/empty model.")
-            # Initialize with arbitrary classes for demo if needed
-            self.classes = ["Charizard", "Pikachu", "Blastoise", "Mewtwo", "Rayquaza"]
-            num_ftrs = self.backbone.fc.in_features
-            self.backbone.fc = nn.Linear(num_ftrs, len(self.classes))
+            raise FileNotFoundError(f"Model file not found at {model_path}")
         
         self.to(self.device)
         self.eval()

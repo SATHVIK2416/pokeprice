@@ -1,11 +1,9 @@
 // Redux slice for scan state management
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { scanCard, mockScanCard } from '../services/apiService';
+import { scanCard } from '../services/apiService';
 import { preprocessImage } from '../services/imageService';
 import { saveScanToHistory } from '../services/storageService';
 
-// Use mock API for development (set to false when backend is ready)
-const USE_MOCK_API = false;
 
 // Async thunk for scanning a card
 export const performScan = createAsyncThunk(
@@ -23,9 +21,7 @@ export const performScan = createAsyncThunk(
             // Upload and scan
             dispatch(setStatus('uploading'));
 
-            const scanFunction = USE_MOCK_API ? mockScanCard : scanCard;
-
-            const result = await scanFunction(
+            const result = await scanCard(
                 processedImage.uri,
                 (progress) => dispatch(setUploadProgress(progress))
             );
