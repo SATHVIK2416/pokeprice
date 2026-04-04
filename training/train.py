@@ -34,11 +34,14 @@ def train_model():
     num_classes = len(full_dataset.classes)
     print(f"Found {num_classes} classes: {full_dataset.classes}")
 
-    train_size = int(0.8 * len(full_dataset))
-    val_size = len(full_dataset) - train_size
+    # Because there is only 1 'official.png' image per card folder right now, 
+    # we CANNOT do an 80/20 random split! If we split it, 20% of the Pokemon cards
+    # are completely hidden from the model during training, making them impossible to guess.
+    # Instead, we will train on 100% of the cards using heavy GPU augmentations,
+    # and validate on 100% of the cards using clean, unaugmented scans.
     
-    generator = torch.Generator().manual_seed(42)
-    train_dataset, val_dataset = random_split(full_dataset, [train_size, val_size], generator=generator)
+    train_dataset = full_dataset
+    val_dataset = full_dataset # Same source, but handled differently by GPU transforms below
 
     # Added pin_memory=True and num_workers=2 to explicitly accelerate PyTorch disk-to-GPU bandwidth 
     train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, pin_memory=True, num_workers=2)
