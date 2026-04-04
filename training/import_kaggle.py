@@ -22,12 +22,11 @@ import re
 import shutil
 from PIL import Image
 from concurrent.futures import ThreadPoolExecutor
+import kagglehub
 
-KAGGLE_BASE = os.path.join(
-    os.path.expanduser("~"),
-    ".cache", "kagglehub", "datasets", "ellimaaac",
-    "pokemon-tcg-all-image-cards", "versions", "2", "Pokemon TCG"
-)
+print("Downloading dataset from Kaggle...")
+path = kagglehub.dataset_download("ellimaaac/pokemon-tcg-all-image-cards")
+KAGGLE_BASE = os.path.join(path, "Pokemon TCG")
 DATA_DIR = "data"
 
 
