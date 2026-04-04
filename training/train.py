@@ -5,13 +5,14 @@ from torchvision import transforms, models
 from torch.utils.data import DataLoader, random_split
 from dataset import PokemonCardDataset
 import os
+import copy
 
 def train_model():
     # Configuration
     DATA_DIR = 'data' # Assumes 'data/class_name/image.jpg' structure
     BATCH_SIZE = 32
     NUM_EPOCHS = 10
-    LEARNING_RATE = 0.001
+    LEARNING_RATE = 0.0001
     MODEL_PATH = '../backend/model/card_model.pt'
 
     # Check if data directory exists
@@ -22,7 +23,6 @@ def train_model():
     # Transforms
     train_transform = transforms.Compose([
         transforms.Resize((224, 224)),
-        transforms.RandomHorizontalFlip(),
         transforms.RandomRotation(10),
         transforms.ToTensor(),
         transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
@@ -35,16 +35,22 @@ def train_model():
     ])
 
     # Dataset & Dataloaders
-    full_dataset = PokemonCardDataset(DATA_DIR, transform=train_transform)
-    num_classes = len(full_dataset.classes)
-    print(f"Found {num_classes} classes: {full_dataset.classes}")
-
-    train_size = int(0.8 * len(full_dataset))
-    val_size = len(full_dataset) - train_size
-    train_dataset, val_dataset = random_split(full_dataset, [train_size, val_size])
+    # Workaround: Create two complete dataset objects so we don't overwrite the transforms.
+    full_dataset_train = PokemonCardDataset(DATA_DIR, transform=train_transform)
+    full_dataset_val = PokemonCardDataset(DATA_DIR, transform=val_transform)
     
-    # Overwrite transform for validation (remove augmentation)
-    val_dataset.dataset.transform = val_transform 
+    num_classes = len(full_dataset_train.classes)
+    print(f"Found {num_classes} classes: {full_dataset_train.classes}")
+
+    train_size = int(0.8 * len(full_dataset_train))
+    val_size = len(full_dataset_train) - train_size
+    
+    # Use generator for deterministic splits
+    generator = torch.Generator().manual_seed(42)
+    train_dataset, val_dataset = random_split(full_dataset_train, [train_size, val_size], generator=generator)
+    
+    # PyTorch's Subset just remembers indices. We can swap the dataset reference safely!
+    val_dataset.dataset = full_dataset_val
 
     train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
     val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)
@@ -53,13 +59,19 @@ def train_model():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Training on {device}")
 
-    model = models.resnet18(pretrained=True)
+    # Use weights parameter for modern torchvision
+    model = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
     num_ftrs = model.fc.in_features
     model.fc = nn.Linear(num_ftrs, num_classes)
     model = model.to(device)
 
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
+    
+    # Scheduler: Drop learning rate by 10x every 3 epochs
+    scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=3, gamma=0.1)
+
+    best_val_acc = 0.0
 
     # Training Loop
     for epoch in range(NUM_EPOCHS):
@@ -95,15 +107,28 @@ def train_model():
                 total += labels.size(0)
                 correct += (predicted == labels).sum().item()
 
-        print(f'Validation Accuracy: {100 * correct / total:.2f}%')
+        val_acc = 100 * correct / total
+        
+        # Step the scheduler at the end of epoch
+        current_lr = scheduler.get_last_lr()[0]
+        scheduler.step()
+        
+        print(f'Validation Accuracy: {val_acc:.2f}% | Next LR: {scheduler.get_last_lr()[0]:.6f}')
 
-        # Save Model Checkpoint
-        os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
-        torch.save({
-            'model_state_dict': model.state_dict(),
-            'classes': full_dataset.classes
-        }, MODEL_PATH)
-        print(f"Model saved to {MODEL_PATH}")
+        # Save Model Checkpoint if improved
+        if val_acc >= best_val_acc:
+            print(f"🌟 Accuracy improved from {best_val_acc:.2f}% to {val_acc:.2f}%. Saving new best model...")
+            best_val_acc = val_acc
+            
+            os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
+            torch.save({
+                'model_state_dict': model.state_dict(),
+                'classes': full_dataset_train.classes,
+                'val_acc': best_val_acc
+            }, MODEL_PATH)
+
+    print(f"\nTraining Complete! Best Validation Accuracy: {best_val_acc:.2f}%")
+    print(f"Best model remains saved at: {MODEL_PATH}")
 
 if __name__ == '__main__':
     train_model()
