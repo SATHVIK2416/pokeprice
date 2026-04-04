@@ -87,8 +87,8 @@ def import_file(args):
         return f'error:{e}'
 
 
-def import_set(set_slug: str):
-    kaggle_dir = os.path.join(KAGGLE_BASE, set_slug)
+def import_set(kaggle_dir: str):
+    set_slug = os.path.basename(kaggle_dir)
     files = sorted(f for f in os.listdir(kaggle_dir)
                    if f.lower().endswith(('.jpg', '.jpeg', '.png')))
 
@@ -117,28 +117,26 @@ def import_set(set_slug: str):
             else:
                 errors += 1
 
-    return imported, skipped, errors, len(unparsed)
+    return set_slug, imported, skipped, errors, len(unparsed)
 
 
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
 
-    all_sets = sorted(os.listdir(KAGGLE_BASE))
-    # Sets already fully handled
-    already_done = {
-        'neo-destiny', 'skyridge',    # imported individually last session
-    }
-    # Skip lookup: sets whose data already exists under different naming (our API IDs)
-    # We'll still try to import them; the skip logic handles duplicates
-    sets_to_process = [s for s in all_sets if os.path.isdir(os.path.join(KAGGLE_BASE, s))]
+    print("=== Import All Kaggle Sets ===")
+    
+    # Dynamically find all directories containing images
+    sets_to_process = []
+    for root, dirs, files in os.walk(path):
+        if any(f.lower().endswith(('.jpg', '.jpeg', '.png')) for f in files):
+            sets_to_process.append(root)
 
-    print(f"=== Import All Kaggle Sets ===")
     print(f"Processing {len(sets_to_process)} sets...\n")
 
     total_imported = total_skipped = total_errors = total_unparsed = 0
 
-    for i, set_slug in enumerate(sets_to_process, 1):
-        imported, skipped, errors, unparsed = import_set(set_slug)
+    for i, kaggle_dir in enumerate(sorted(sets_to_process), 1):
+        set_slug, imported, skipped, errors, unparsed = import_set(kaggle_dir)
         total_imported += imported
         total_skipped += skipped
         total_errors += errors
