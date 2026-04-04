@@ -59,10 +59,12 @@ def train_model():
         v2.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
     ])
 
-    # Model Setup (Transfer Learning with ResNet18)
-    model = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
-    num_ftrs = model.fc.in_features
-    model.fc = nn.Linear(num_ftrs, num_classes)
+    # Model Setup (Transfer Learning with Heavyweight EfficientNet_V2_S)
+    model = models.efficientnet_v2_s(weights=models.EfficientNet_V2_S_Weights.DEFAULT)
+    
+    # EfficientNet uses a standard 'classifier' block containing a Dropout and a Linear layer
+    num_ftrs = model.classifier[1].in_features
+    model.classifier[1] = nn.Linear(num_ftrs, num_classes)
     model = model.to(device)
 
     criterion = nn.CrossEntropyLoss()
