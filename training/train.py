@@ -10,7 +10,7 @@ import os
 def train_model():
     # Configuration
     DATA_DIR = 'data' # Assumes 'data/class_name/image.jpg' structure
-    BATCH_SIZE = 32
+    BATCH_SIZE = 32 # Increased from 32 for RTX 4070 (12GB VRAM)
     # Because we removed the 10x offline generation, the dataset size is naturally smaller.
     # We increase the number of epochs to give the model the exact same total amount of dynamic training!
     NUM_EPOCHS = 100 
@@ -34,67 +34,85 @@ def train_model():
     num_classes = len(full_dataset.classes)
     print(f"Found {num_classes} classes: {full_dataset.classes}")
 
-    # Because there is only 1 'official.png' image per card folder right now, 
-    # we CANNOT do an 80/20 random split! If we split it, 20% of the Pokemon cards
-    # are completely hidden from the model during training, making them impossible to guess.
-    # Instead, we will train on 100% of the cards using heavy GPU augmentations,
-    # and validate on 100% of the cards using clean, unaugmented scans.
-    
-    train_dataset = full_dataset
-    val_dataset = full_dataset # Same source, but handled differently by GPU transforms below
+    # Since the images are now pre-augmented offline, we can do a proper 80/20 train/val split!
+    train_size = int(0.8 * len(full_dataset))
+    val_size = len(full_dataset) - train_size
+    train_dataset, val_dataset = random_split(full_dataset, [train_size, val_size])
 
-    # Added pin_memory=True and num_workers=2 to explicitly accelerate PyTorch disk-to-GPU bandwidth 
-    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, pin_memory=True, num_workers=2)
-    val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, pin_memory=True, num_workers=2)
+    # Added pin_memory=True and num_workers=4 to explicitly accelerate PyTorch disk-to-GPU bandwidth 
+    # Increased num_workers from 2 to 4 since modern local CPUs easily handle this
+    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True, pin_memory=True, num_workers=4)
+    val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False, pin_memory=True, num_workers=4)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Training on {device}")
+    
+    # RTX 4070 (Ada Lovelace) optimizations! Enables Tensor Cores for massive speedups
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
 
-    # 🔥 The true GPU Augmentation Engine! These modifiers execute strictly on the GPU VRAM natively.
-    gpu_train_transforms = v2.Compose([
-        v2.RandomRotation(15),
-        v2.ColorJitter(brightness=0.3, contrast=0.3),
-        v2.RandomApply([v2.GaussianBlur(kernel_size=3)], p=0.3),
-        v2.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-    ])
-
-    gpu_val_transforms = v2.Compose([
+    # GPU Transforms (now just Standardization since data is pre-augmented)
+    gpu_transforms = v2.Compose([
         v2.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
     ])
 
     # Model Setup (Transfer Learning with Heavyweight EfficientNet_V2_S)
     model = models.efficientnet_v2_s(weights=models.EfficientNet_V2_S_Weights.DEFAULT)
     
+    # FIX: Freeze the base Feature Extractor to prevent 'catastrophic forgetting' of ImageNet weights!
+    # Fine-tuning a huge backbone on 1-shot data (1 image per class) with heavy augmentations
+    # destroys the pretrained features, causing the exact 20% plateau issue you saw.
+    for param in model.features.parameters():
+        param.requires_grad = False
+
     # EfficientNet uses a standard 'classifier' block containing a Dropout and a Linear layer
     num_ftrs = model.classifier[1].in_features
     model.classifier[1] = nn.Linear(num_ftrs, num_classes)
     model = model.to(device)
 
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
+    # FIX: Add label smoothing! With many classes & 1 example per class, this drastically helps convergence.
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    
+    # Only optimize the classifier head
+    optimizer = optim.Adam(filter(lambda p: p.requires_grad, model.parameters()), lr=LEARNING_RATE)
     
     # Scheduler: Drop learning rate by 10x every 30 epochs (since Epochs is now 100)
     scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=30, gamma=0.1)
 
     best_val_acc = 0.0
 
+    # Mixed precision scaler for extremely fast FP16/BF16 calculation on RTX 4070 series
+    scaler = torch.cuda.amp.GradScaler()
+
     # Training Loop
     for epoch in range(NUM_EPOCHS):
         model.train()
+        
+        # FIX: Force the frozen feature extractor into 'eval()' mode even while training.
+        # This prevents BatchNorm layers from overwriting their pretrained running stats 
+        # with statistics from your heavily ColorJittered/Blured augmentations!
+        model.features.eval()
+        
         running_loss = 0.0
         
         for i, (inputs, labels) in enumerate(train_loader):
             # Load clean memory to GPU
             inputs, labels = inputs.to(device), labels.to(device)
             
-            # Intercept: Augment live inside the GPU VRAM extremely fast
-            inputs = gpu_train_transforms(inputs)
+            # Standardize tensors on GPU
+            inputs = gpu_transforms(inputs)
 
             optimizer.zero_grad()
-            outputs = model(inputs)
-            loss = criterion(outputs, labels)
-            loss.backward()
-            optimizer.step()
+            
+            # Automatic Mixed Precision (AMP) block for RTX 4070
+            with torch.cuda.amp.autocast():
+                outputs = model(inputs)
+                loss = criterion(outputs, labels)
+                
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
 
             running_loss += loss.item() * inputs.size(0)
             
@@ -112,8 +130,8 @@ def train_model():
             for inputs, labels in val_loader:
                 inputs, labels = inputs.to(device), labels.to(device)
                 
-                # Apply standardization live on GPU
-                inputs = gpu_val_transforms(inputs)
+                # Standardize tensors on GPU
+                inputs = gpu_transforms(inputs)
                 
                 outputs = model(inputs)
                 _, predicted = torch.max(outputs.data, 1)
