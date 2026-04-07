@@ -10,6 +10,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { View, StyleSheet } from 'react-native';
 import {
   HomeScreen,
+  LoginScreen,
   CameraScreen,
   ProcessingScreen,
   ResultsScreen,
@@ -53,9 +54,12 @@ export default function App() {
             {/* Explicitly set light status bar for contrast if needed, or stick to dark content */}
             <StatusBar style="dark" />
             <Stack.Navigator
-              initialRouteName="Home"
+              initialRouteName="Login"
               screenOptions={screenOptions}
             >
+              {/* Login - Auth screen */}
+              <Stack.Screen name="Login" component={LoginScreen} />
+
               {/* Home - Landing screen */}
               <Stack.Screen name="Home" component={HomeScreen} />
 
