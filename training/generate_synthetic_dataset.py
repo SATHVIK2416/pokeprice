@@ -86,7 +86,10 @@ def load_backgrounds(backgrounds_dir: Path) -> list[np.ndarray]:
 
     backgrounds = []
     for fp in tqdm(bg_files, desc="Loading backgrounds", unit="img"):
-        img = cv2.imread(str(fp))
+        try:
+            img = cv2.imdecode(np.fromfile(str(fp), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        except Exception:
+            img = None
         if img is not None:
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
             backgrounds.append(img)
@@ -138,8 +141,8 @@ def build_card_transform(target_size: int) -> A.Compose:
             A.Perspective(
                 scale=(0.02, 0.08),   # subtle to moderate perspective shift
                 keep_size=False,
-                pad_mode=cv2.BORDER_CONSTANT,
-                pad_val=0,
+                border_mode=cv2.BORDER_CONSTANT,
+                fill=0,
                 fit_output=True,
                 p=0.9,
             ),
@@ -147,7 +150,7 @@ def build_card_transform(target_size: int) -> A.Compose:
             A.Rotate(
                 limit=(-8, 8),
                 border_mode=cv2.BORDER_CONSTANT,
-                value=0,
+                fill=0,
                 p=0.8,
             ),
             # ── Scale jitter ───────────────────────────────────────
@@ -155,8 +158,8 @@ def build_card_transform(target_size: int) -> A.Compose:
                 scale=(0.85, 1.1),
                 rotate=(-5, 5),
                 shear=(-3, 3),
-                mode=cv2.BORDER_CONSTANT,
-                cval=0,
+                border_mode=cv2.BORDER_CONSTANT,
+                fill=0,
                 p=0.7,
             ),
             # ── Crop / pad to fixed size ───────────────────────────
@@ -197,8 +200,7 @@ def build_photometric_transform() -> A.Compose:
             A.RandomSunFlare(
                 flare_roi=(0, 0, 1, 0.5),
                 angle_range=(0, 1),
-                num_flare_circles_lower=1,
-                num_flare_circles_upper=3,
+                num_flare_circles_range=(1, 3),
                 src_radius=200,
                 src_color=(255, 255, 255),
                 p=0.3,
@@ -206,8 +208,7 @@ def build_photometric_transform() -> A.Compose:
             # ── Shadows / vignette ─────────────────────────────────
             A.RandomShadow(
                 shadow_roi=(0, 0.3, 1, 0.7),
-                num_shadows_lower=1,
-                num_shadows_upper=2,
+                num_shadows_limit=(1, 2),
                 shadow_dimension=5,
                 p=0.4,
             ),
@@ -220,10 +221,10 @@ def build_photometric_transform() -> A.Compose:
                 p=0.35,
             ),
             # ── Sensor noise ───────────────────────────────────────
-            A.GaussNoise(var_limit=(5.0, 30.0), p=0.5),
+            A.GaussNoise(std_range=(0.1, 0.3), p=0.5),
             A.ISONoise(color_shift=(0.01, 0.05), intensity=(0.05, 0.25), p=0.4),
             # ── JPEG compression artifacts ─────────────────────────
-            A.ImageCompression(quality_lower=50, quality_upper=95, p=0.5),
+            A.ImageCompression(quality_range=(50, 95), p=0.5),
             # ── Final resize to model input size ───────────────────
             A.Resize(TARGET_SIZE_DEFAULT, TARGET_SIZE_DEFAULT, p=1.0),
         ],
@@ -307,7 +308,10 @@ def _process_single_card(args: tuple) -> tuple[str, int]:
     card_path, class_label, backgrounds, target_size, n_variants, output_dir = args
 
     # Load card image
-    card = cv2.imread(str(card_path), cv2.IMREAD_UNCHANGED)
+    try:
+        card = cv2.imdecode(np.fromfile(str(card_path), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    except Exception:
+        card = None
     if card is None:
         logger.warning("Cannot read %s — skipping", card_path)
         return (class_label, 0)
@@ -339,7 +343,11 @@ def _process_single_card(args: tuple) -> tuple[str, int]:
 
         # Step 4: Save
         out_path = class_dir / f"{card_stem}_v{variant_idx:03d}.jpg"
-        cv2.imwrite(str(out_path), cv2.cvtColor(final, cv2.COLOR_RGB2BGR))
+        try:
+            _, buf = cv2.imencode(".jpg", cv2.cvtColor(final, cv2.COLOR_RGB2BGR))
+            buf.tofile(str(out_path))
+        except Exception as exc:
+            logger.error("Failed to write %s: %s", out_path, exc)
 
     return (class_label, n_variants)
 
@@ -449,7 +457,7 @@ def main():
 
     total_expected = len(tasks) * args.variants
     logger.info(
-        "Starting generation: %d source images × %d variants = %d total samples",
+        "Starting generation: %d source images x %d variants = %d total samples",
         len(tasks),
         args.variants,
         total_expected,
@@ -474,9 +482,9 @@ def main():
             class_counts[class_dir.name] = len(list(class_dir.iterdir()))
     logger.info("Class distribution sample (first 10):")
     for i, (cls, cnt) in enumerate(sorted(class_counts.items())[:10]):
-        logger.info("  %s → %d images", cls, cnt)
+        logger.info("  %s -> %d images", cls, cnt)
     if len(class_counts) > 10:
-        logger.info("  … and %d more classes", len(class_counts) - 10)
+        logger.info("  ... and %d more classes", len(class_counts) - 10)
 
 
 if __name__ == "__main__":

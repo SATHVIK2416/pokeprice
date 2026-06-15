@@ -77,7 +77,7 @@ def fetch_json(url: str, timeout: int = REQUEST_TIMEOUT) -> dict | list:
 
 def discover_sets(max_sets: Optional[int] = None, set_filter: Optional[list[str]] = None) -> list[dict]:
     """Return metadata for all sets (or a filtered subset)."""
-    logger.info("Discovering available sets from TCGdex …")
+    logger.info("Discovering available sets from TCGdex ...")
     all_sets: list[dict] = fetch_json(f"{TCGDEX_API_BASE}/sets")
 
     if set_filter:
@@ -95,9 +95,11 @@ def discover_sets(max_sets: Optional[int] = None, set_filter: Optional[list[str]
 
 def discover_cards_for_set(set_id: str) -> list[dict]:
     """Return all card metadata for a given set."""
-    logger.debug("Fetching card list for set %s …", set_id)
-    cards: list[dict] = fetch_json(f"{TCGDEX_API_BASE}/sets/{set_id}")
-    return cards
+    logger.debug("Fetching card list for set %s ...", set_id)
+    set_data = fetch_json(f"{TCGDEX_API_BASE}/sets/{set_id}")
+    if isinstance(set_data, dict):
+        return set_data.get("cards", [])
+    return []
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -144,6 +146,10 @@ async def download_card_image(
     if image_url.startswith("//"):
         image_url = f"https:{image_url}"
 
+    # If the URL is a TCGdex assets URL lacking quality/extension, append /high.png
+    if "assets.tcgdex.net" in image_url and not (image_url.endswith(".png") or image_url.endswith(".webp") or image_url.endswith(".jpg")):
+        image_url = f"{image_url.rstrip('/')}/high.png"
+
     async with semaphore:
         for attempt in range(1, RETRY_COUNT + 1):
             try:
@@ -164,7 +170,7 @@ async def download_card_image(
                 if attempt == RETRY_COUNT:
                     logger.error("Failed to download %s after %d attempts: %s", card_name, RETRY_COUNT, exc)
                     return False
-                logger.debug("Retry %d/%d for %s …", attempt, RETRY_COUNT, card_name)
+                logger.debug("Retry %d/%d for %s ...", attempt, RETRY_COUNT, card_name)
                 await asyncio.sleep(RETRY_DELAY * attempt)
 
     return False
@@ -221,7 +227,7 @@ def save_manifest(sets_data: list[dict], total_cards: int) -> None:
     }
     manifest_path = DATA_DIR / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    logger.info("Manifest saved → %s", manifest_path)
+    logger.info("Manifest saved -> %s", manifest_path)
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -283,7 +289,7 @@ async def main():
 
         set_card_map[set_id] = (s, cards)
         total_cards_discovered += len(cards)
-        logger.info("Set %-20s → %4d cards", s.get("name", set_id), len(cards))
+        logger.info("Set %-20s -> %4d cards", s.get("name", set_id), len(cards))
 
     logger.info(
         "Total: %d sets, %d cards to download", len(set_card_map), total_cards_discovered

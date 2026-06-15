@@ -2,6 +2,7 @@
 .DS_Store
 .vscode/
 .idea/
+.codewhale/
 *.log
 
 # Python
@@ -24,6 +25,9 @@ web-build/
 # Training Data (Large files)
 training/data/
 training/data_aug/
+training/data_synthetic/
+training/checkpoints/
+training/runs/
 
 # Model Artifacts
 # backend/model/*.pt
