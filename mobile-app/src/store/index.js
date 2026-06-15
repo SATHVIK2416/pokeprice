@@ -2,11 +2,13 @@
 import { configureStore } from '@reduxjs/toolkit';
 import scanReducer from './scanSlice';
 import historyReducer from './historySlice';
+import authReducer from './authSlice';
 
 export const store = configureStore({
     reducer: {
         scan: scanReducer,
         history: historyReducer,
+        auth: authReducer,
     },
     middleware: (getDefaultMiddleware) =>
         getDefaultMiddleware({

@@ -1,0 +1,72 @@
+"""Password hashing (bcrypt) and JWT token creation/verification."""
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+import uuid
+
+import bcrypt
+import jwt
+from config import get_settings
+
+settings = get_settings()
+
+# --- Password Hashing (bcrypt) ---
+
+def hash_password(password: str) -> str:
+    """Hash a plaintext password using bcrypt."""
+    pwd_bytes = password.encode('utf-8')
+    salt = bcrypt.gensalt()
+    hashed = bcrypt.hashpw(pwd_bytes, salt)
+    return hashed.decode('utf-8')
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify a plaintext password against a bcrypt hash."""
+    pwd_bytes = plain_password.encode('utf-8')
+    hashed_bytes = hashed_password.encode('utf-8')
+    return bcrypt.checkpw(pwd_bytes, hashed_bytes)
+
+
+# --- JWT Token Management ---
+
+def create_access_token(user_id: int, username: str) -> tuple[str, str, datetime]:
+    """
+    Create a JWT access token.
+    Returns: (token_string, jti, expiry_datetime)
+    """
+    jti = str(uuid.uuid4())
+    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
+    payload = {
+        "sub": str(user_id),
+        "username": username,
+        "type": "access",
+        "jti": jti,
+        "iat": datetime.now(timezone.utc),
+        "exp": expires,
+    }
+    token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return token, jti, expires
+
+
+def create_refresh_token(user_id: int) -> tuple[str, str, datetime]:
+    """
+    Create a JWT refresh token (longer-lived).
+    Returns: (token_string, jti, expiry_datetime)
+    """
+    jti = str(uuid.uuid4())
+    expires = datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
+    payload = {
+        "sub": str(user_id),
+        "type": "refresh",
+        "jti": jti,
+        "iat": datetime.now(timezone.utc),
+        "exp": expires,
+    }
+    token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return token, jti, expires
+
+
+def decode_token(token: str) -> dict:
+    """
+    Decode and verify a JWT token. Raises jwt.ExpiredSignatureError or jwt.InvalidTokenError.
+    """
+    return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])

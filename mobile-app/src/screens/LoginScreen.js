@@ -1,5 +1,5 @@
 // Login Screen - Authentication UI matching the app's design language
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     View,
     Text,
@@ -8,27 +8,42 @@ import {
     TouchableOpacity,
     KeyboardAvoidingView,
     Platform,
+    ActivityIndicator,
+    Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useDispatch, useSelector } from 'react-redux';
+import { performLogin, clearAuthError, setGuestMode } from '../store/authSlice';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const LoginScreen = ({ navigation }) => {
+    const dispatch = useDispatch();
+    const { isLoading, error } = useSelector((state) => state.auth);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
 
-    const handleLogin = () => {
-        // Placeholder for future authentication logic
-        console.log('Login attempt with:', email);
-        // On successful login, navigate to Home
-        navigation.replace('Home');
+    const handleLogin = async () => {
+        if (!email.trim() || !password.trim()) {
+            Alert.alert('Error', 'Please enter both email and password');
+            return;
+        }
+        const result = await dispatch(performLogin({ email: email.trim(), password }));
+        if (performLogin.fulfilled.match(result)) {
+            navigation.replace('Home');
+        }
     };
 
     const handleSkip = () => {
-        // Allows users to use the app without logging in
+        dispatch(setGuestMode());
         navigation.replace('Home');
     };
+
+    // Clear errors when screen is focused
+    useEffect(() => {
+        return () => dispatch(clearAuthError());
+    }, [dispatch]);
 
     return (
         <SafeAreaView style={styles.container}>
@@ -47,6 +62,14 @@ const LoginScreen = ({ navigation }) => {
 
                 {/* Form Section */}
                 <View style={styles.formContainer}>
+                    {/* Error Banner */}
+                    {error && (
+                        <View style={styles.errorBanner}>
+                            <Ionicons name="alert-circle" size={18} color={COLORS.error} />
+                            <Text style={styles.errorText}>{error}</Text>
+                        </View>
+                    )}
+
                     {/* Email Input */}
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Email</Text>
@@ -96,8 +119,16 @@ const LoginScreen = ({ navigation }) => {
                     </TouchableOpacity>
 
                     {/* Action Buttons */}
-                    <TouchableOpacity style={styles.primaryButton} onPress={handleLogin}>
-                        <Text style={styles.primaryButtonText}>Login</Text>
+                    <TouchableOpacity
+                        style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
+                        onPress={handleLogin}
+                        disabled={isLoading}
+                    >
+                        {isLoading ? (
+                            <ActivityIndicator color={COLORS.textInverse} />
+                        ) : (
+                            <Text style={styles.primaryButtonText}>Login</Text>
+                        )}
                     </TouchableOpacity>
 
                     <TouchableOpacity style={styles.secondaryButton} onPress={handleSkip}>
@@ -107,7 +138,7 @@ const LoginScreen = ({ navigation }) => {
                     {/* Sign Up Link */}
                     <View style={styles.signupContainer}>
                         <Text style={styles.signupText}>Don't have an account? </Text>
-                        <TouchableOpacity>
+                        <TouchableOpacity onPress={() => navigation.navigate('Register')}>
                             <Text style={styles.signupLink}>Sign Up</Text>
                         </TouchableOpacity>
                     </View>
@@ -154,6 +185,20 @@ const styles = StyleSheet.create({
     },
     formContainer: {
         width: '100%',
+    },
+    errorBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FEE2E2',
+        borderRadius: BORDER_RADIUS.md,
+        padding: SPACING.md,
+        marginBottom: SPACING.md,
+        gap: SPACING.sm,
+    },
+    errorText: {
+        flex: 1,
+        fontSize: TYPOGRAPHY.sizes.sm,
+        color: COLORS.error,
     },
     inputGroup: {
         marginBottom: SPACING.lg,
@@ -203,6 +248,9 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginBottom: SPACING.md,
         ...SHADOWS.md,
+    },
+    primaryButtonDisabled: {
+        opacity: 0.7,
     },
     primaryButtonText: {
         fontSize: TYPOGRAPHY.sizes.md,

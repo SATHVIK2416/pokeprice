@@ -1,5 +1,6 @@
 // API Service for communicating with the ML backend
 import { API_BASE_URL, API_ENDPOINTS, TIMEOUTS } from '../utils/constants';
+import { getAccessToken } from './authService';
 
 /**
  * Scan a Pokémon card image and get pricing information
@@ -22,7 +23,6 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
         // Append the image file
         formData.append('file', {
             uri: imageUri,
-            
             name: filename,
             type: type,
         });
@@ -52,7 +52,7 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
                                 price: response.price_usd,
                                 currency: response.currency || 'USD',
                                 confidence: response.confidence,
-                                imageUrl: response.image_url || imageUri, // Change: Use local URI as fallback
+                                imageUrl: response.image_url || imageUri,
                             },
                         });
                     } catch (parseError) {
@@ -93,7 +93,16 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
             xhr.open('POST', `${API_BASE_URL}${API_ENDPOINTS.SCAN}`);
             xhr.timeout = TIMEOUTS.UPLOAD;
             xhr.setRequestHeader('Accept', 'application/json');
-            xhr.send(formData);
+
+            // Inject auth token if user is logged in
+            getAccessToken().then((token) => {
+                if (token) {
+                    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+                }
+                xhr.send(formData);
+            }).catch(() => {
+                xhr.send(formData); // Send without token if retrieval fails
+            });
         });
     } catch (error) {
         return {
@@ -103,4 +112,3 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
         };
     }
 };
-

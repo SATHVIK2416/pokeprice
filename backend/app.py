@@ -13,6 +13,10 @@ import torch
 import requests
 from model.model import CardClassifier
 
+# --- Auth System Imports ---
+from database import engine, Base
+from routes import auth_router
+
 # Get absolute path to model file
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 model_path = os.path.join(BASE_DIR, "model", "card_model.pt")
@@ -20,6 +24,11 @@ model_path = os.path.join(BASE_DIR, "model", "card_model.pt")
 model = CardClassifier(model_path=model_path)
 
 app = FastAPI(title="PokéPrice API")
+
+# --- Create all database tables on startup ---
+@app.on_event("startup")
+def on_startup():
+    Base.metadata.create_all(bind=engine)
 
 # CORS
 app.add_middleware(
@@ -29,6 +38,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# --- Include Auth Router ---
+app.include_router(auth_router)
 
 # Schemas
 class ScanResponse(BaseModel):

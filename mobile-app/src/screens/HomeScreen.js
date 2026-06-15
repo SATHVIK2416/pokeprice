@@ -20,6 +20,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HomeScreen = ({ navigation }) => {
     const dispatch = useDispatch();
     const { items: historyItems, isLoading } = useSelector((state) => state.history);
+    const { user, isAuthenticated, isGuest } = useSelector((state) => state.auth);
 
     useEffect(() => {
         dispatch(loadHistory());
@@ -39,12 +40,31 @@ const HomeScreen = ({ navigation }) => {
         navigation.navigate('Results', { scanResult: item });
     };
 
+    const handleProfilePress = () => {
+        if (isAuthenticated) {
+            navigation.navigate('Profile');
+        } else {
+            navigation.navigate('Login');
+        }
+    };
+
     return (
         <SafeAreaView style={styles.container}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.appTitle}>PokéPrice</Text>
-                <Text style={styles.appSubtitle}>Scan & Price Your Cards</Text>
+                <View style={styles.headerRow}>
+                    <Text style={styles.appTitle}>PokéPrice</Text>
+                    <TouchableOpacity onPress={handleProfilePress} style={styles.profileButton}>
+                        <Ionicons
+                            name={isAuthenticated ? "person-circle" : "person-circle-outline"}
+                            size={32}
+                            color={isAuthenticated ? COLORS.primary : COLORS.textSecondary}
+                        />
+                    </TouchableOpacity>
+                </View>
+                <Text style={styles.appSubtitle}>
+                    {isAuthenticated ? `Welcome, ${user?.display_name || user?.username}!` : 'Scan & Price Your Cards'}
+                </Text>
             </View>
 
             {/* Main action button */}
@@ -111,11 +131,19 @@ const styles = StyleSheet.create({
         paddingTop: SPACING.xl,
         paddingBottom: SPACING.md,
     },
+    headerRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
     appTitle: {
         fontSize: TYPOGRAPHY.sizes.display,
         fontWeight: '800',
         color: COLORS.textPrimary,
         letterSpacing: -1,
+    },
+    profileButton: {
+        padding: SPACING.xs,
     },
     appSubtitle: {
         fontSize: TYPOGRAPHY.sizes.md,

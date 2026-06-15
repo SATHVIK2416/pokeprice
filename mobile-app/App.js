@@ -1,21 +1,24 @@
 // Main App entry point with navigation and state management
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Provider } from 'react-redux';
+import { Provider, useDispatch, useSelector } from 'react-redux';
 import { store } from './src/store';
 import * as SplashScreen from 'expo-splash-screen';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, ActivityIndicator } from 'react-native';
 import {
   HomeScreen,
   LoginScreen,
+  RegisterScreen,
+  ProfileScreen,
   CameraScreen,
   ProcessingScreen,
   ResultsScreen,
   HistoryScreen,
 } from './src/screens';
+import { restoreSession } from './src/store/authSlice';
 import { COLORS } from './src/utils/constants';
 
 // Keep the splash screen visible while we fetch resources
@@ -35,10 +38,11 @@ const screenOptions = {
 };
 
 /**
- * Main App component with navigation and Redux store
+ * Inner app content with access to Redux store
  */
-export default function App() {
-  console.log("App.js: Full App Rendering...");
+function AppContent() {
+  const dispatch = useDispatch();
+  const { isRestoringSession, isAuthenticated, isGuest } = useSelector((state) => state.auth);
 
   const onLayoutRootView = useCallback(async () => {
     console.log("App.js: Root Layout Ready, Hiding Splash Screen");
@@ -46,58 +50,101 @@ export default function App() {
     await SplashScreen.hideAsync().catch(console.warn);
   }, []);
 
+  // Restore session on app launch
+  useEffect(() => {
+    dispatch(restoreSession());
+  }, [dispatch]);
+
+  // Determine initial route based on auth state
+  const initialRoute = (isAuthenticated || isGuest) ? 'Home' : 'Login';
+
+  // Show loading screen while checking session
+  if (isRestoringSession) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaProvider>
+      <View style={{ flex: 1, backgroundColor: COLORS.background }} onLayout={onLayoutRootView}>
+        <NavigationContainer onReady={() => console.log("Navigation Container Ready")}>
+          {/* Explicitly set light status bar for contrast if needed, or stick to dark content */}
+          <StatusBar style="dark" />
+          <Stack.Navigator
+            initialRouteName={initialRoute}
+            screenOptions={screenOptions}
+          >
+            {/* Login - Auth screen */}
+            <Stack.Screen name="Login" component={LoginScreen} />
+
+            {/* Register - New account screen */}
+            <Stack.Screen name="Register" component={RegisterScreen} />
+
+            {/* Home - Landing screen */}
+            <Stack.Screen name="Home" component={HomeScreen} />
+
+            {/* Profile - User profile management */}
+            <Stack.Screen name="Profile" component={ProfileScreen} />
+
+            {/* Camera - Card scanning screen */}
+            <Stack.Screen
+              name="Camera"
+              component={CameraScreen}
+              options={{
+                animation: 'slide_from_bottom',
+                gestureEnabled: false,
+              }}
+            />
+
+            {/* Processing - Upload and analysis screen */}
+            <Stack.Screen
+              name="Processing"
+              component={ProcessingScreen}
+              options={{
+                animation: 'fade',
+                gestureEnabled: false,
+              }}
+            />
+
+            {/* Results - Scan results display */}
+            <Stack.Screen
+              name="Results"
+              component={ResultsScreen}
+              options={{
+                animation: 'slide_from_right',
+              }}
+            />
+
+            {/* History - Past scans list */}
+            <Stack.Screen name="History" component={HistoryScreen} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </View>
+    </SafeAreaProvider>
+  );
+}
+
+/**
+ * Main App component with navigation and Redux store
+ */
+export default function App() {
+  console.log("App.js: Full App Rendering...");
+
   return (
     <Provider store={store}>
-      <SafeAreaProvider>
-        <View style={{ flex: 1, backgroundColor: COLORS.background }} onLayout={onLayoutRootView}>
-          <NavigationContainer onReady={() => console.log("Navigation Container Ready")}>
-            {/* Explicitly set light status bar for contrast if needed, or stick to dark content */}
-            <StatusBar style="dark" />
-            <Stack.Navigator
-              initialRouteName="Login"
-              screenOptions={screenOptions}
-            >
-              {/* Login - Auth screen */}
-              <Stack.Screen name="Login" component={LoginScreen} />
-
-              {/* Home - Landing screen */}
-              <Stack.Screen name="Home" component={HomeScreen} />
-
-              {/* Camera - Card scanning screen */}
-              <Stack.Screen
-                name="Camera"
-                component={CameraScreen}
-                options={{
-                  animation: 'slide_from_bottom',
-                  gestureEnabled: false,
-                }}
-              />
-
-              {/* Processing - Upload and analysis screen */}
-              <Stack.Screen
-                name="Processing"
-                component={ProcessingScreen}
-                options={{
-                  animation: 'fade',
-                  gestureEnabled: false,
-                }}
-              />
-
-              {/* Results - Scan results display */}
-              <Stack.Screen
-                name="Results"
-                component={ResultsScreen}
-                options={{
-                  animation: 'slide_from_right',
-                }}
-              />
-
-              {/* History - Past scans list */}
-              <Stack.Screen name="History" component={HistoryScreen} />
-            </Stack.Navigator>
-          </NavigationContainer>
-        </View>
-      </SafeAreaProvider>
+      <AppContent />
     </Provider>
   );
 }
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});

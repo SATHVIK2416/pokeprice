@@ -4,6 +4,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const STORAGE_KEYS = {
     SCAN_HISTORY: '@pokeprice_scan_history',
     SETTINGS: '@pokeprice_settings',
+    // Auth keys are managed by authService.js:
+    // ACCESS_TOKEN: '@pokeprice_access_token',
+    // REFRESH_TOKEN: '@pokeprice_refresh_token',
+    // USER_DATA: '@pokeprice_user_data',
 };
 
 const MAX_HISTORY_ITEMS = 50;
