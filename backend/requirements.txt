@@ -1,14 +1,44 @@
-fastapi
-uvicorn
-python-multipart
-torch
-torchvision
-pillow
-pydantic
-pydantic-settings
-requests
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+
+# ── ML / Inference ────────────────────────────────────────────
+torch>=2.2
+torchvision>=0.17
+timm>=0.9
+pillow>=10.2
+
+# ── Computer Vision ───────────────────────────────────────────
+opencv-python-headless>=4.9
+albumentations>=1.4
+
+# ── OCR ───────────────────────────────────────────────────────
+easyocr>=1.7
+
+# ── Numerics ──────────────────────────────────────────────────
+numpy>=1.26
+
+# ── Database ──────────────────────────────────────────────────
 sqlalchemy>=2.0
-psycopg2-binary
-passlib[bcrypt]
-PyJWT
-email-validator
+psycopg2-binary>=2.9
+
+# ── Auth ──────────────────────────────────────────────────────
+passlib[bcrypt]>=1.7
+PyJWT>=2.8
+email-validator>=2.1
+
+# ── Config ────────────────────────────────────────────────────
+pydantic>=2.5
+pydantic-settings>=2.1
+
+# ── HTTP ──────────────────────────────────────────────────────
+requests>=2.31
+httpx>=0.26
+
+# ── Async I/O (for fetch_digital_scans.py) ────────────────────
+aiohttp>=3.9
+aiofiles>=23.2
+
+# ── Training (optional, install for training scripts) ─────────
+# tensorboard>=2.15
+# tqdm>=4.66

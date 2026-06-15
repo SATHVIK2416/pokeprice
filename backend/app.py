@@ -1,36 +1,91 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+"""
+PokéPrice API — Production-Grade Pokémon Card Classification Backend
+
+Pipeline:
+    1. Card Localization & Warp   (OpenCV contour detection)
+    2. Classification             (ConvNeXt V2 Tiny, top-5 predictions)
+    3. OCR Verification           (EasyOCR card name / number)
+    4. Price Lookup               (Pokémon TCG API / TCGdex)
+
+Endpoints:
+    POST /scan              Scan a card photo → classification + price
+    GET  /scan/health       Check model & OCR status
+    GET  /scan/model-info   Get loaded model metadata
+    POST /auth/register     User registration
+    POST /auth/login        User login
+    POST /auth/logout       User logout
+    POST /auth/refresh      Refresh access token
+    GET  /auth/me           Get current user profile
+"""
+
+import logging
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import Optional
-import uvicorn
-import random
 
-import os
-import io
-from PIL import Image
-
-import torch
-import requests
-from model.model import CardClassifier
-
-# --- Auth System Imports ---
+from config import get_settings
 from database import engine, Base
-from routes import auth_router
 
-# Get absolute path to model file
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-model_path = os.path.join(BASE_DIR, "model", "card_model.pt")
+# ── Import route modules (triggers router registration) ──────────────
+from routes import auth_router, scan_router
 
-model = CardClassifier(model_path=model_path)
+# ── Import all ORM models so Base.metadata.create_all finds them ─────
+import models.user   # noqa: F401 — registers User, TokenBlacklist
+import models.card   # noqa: F401 — registers Card, Price, ScanLog
 
-app = FastAPI(title="PokéPrice API")
+# ──────────────────────────────────────────────────────────────────────
+# Logging
+# ──────────────────────────────────────────────────────────────────────
 
-# --- Create all database tables on startup ---
-@app.on_event("startup")
-def on_startup():
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+logger = logging.getLogger("pokeprice")
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Application lifecycle
+# ──────────────────────────────────────────────────────────────────────
+
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup / shutdown events for the FastAPI application."""
+    # ── Startup ──────────────────────────────────────────────────
+    logger.info("Starting PokéPrice API v%s …", settings.APP_VERSION)
+
+    # Create all DB tables
     Base.metadata.create_all(bind=engine)
+    logger.info("Database tables verified.")
 
-# CORS
+    # Pre-load the pipeline (lazy, triggered on first /scan request)
+    logger.info("Model will be loaded on first scan request.")
+    logger.info("Model path: %s", settings.resolve_model_path())
+
+    yield  # ── Application runs here ─────────────────────────────
+
+    # ── Shutdown ─────────────────────────────────────────────────
+    logger.info("Shutting down PokéPrice API.")
+
+
+# ──────────────────────────────────────────────────────────────────────
+# FastAPI app
+# ──────────────────────────────────────────────────────────────────────
+
+app = FastAPI(
+    title=settings.APP_TITLE,
+    version=settings.APP_VERSION,
+    description=__doc__,
+    lifespan=lifespan,
+)
+
+# ── CORS ─────────────────────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -39,82 +94,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Include Auth Router ---
+# ── Routers ──────────────────────────────────────────────────────────
 app.include_router(auth_router)
+app.include_router(scan_router)
 
-# Schemas
-class ScanResponse(BaseModel):
-    card_name: str
-    variant: str
-    confidence: float
-    price_usd: float
-    currency: str = "USD"
 
-# Pricing Service
-def get_price(card_name):
-    try:
-        response = requests.get(f"https://api.pokemontcg.io/v2/cards?q=name:\"{card_name}\"")
-        if response.status_code == 200:
-            data = response.json().get('data', [])
-            if data and 'tcgplayer' in data[0] and 'prices' in data[0]['tcgplayer']:
-                prices = data[0]['tcgplayer']['prices']
-                if 'holofoil' in prices:
-                    return prices['holofoil'].get('market', 0.0)
-                elif 'normal' in prices:
-                    return prices['normal'].get('market', 0.0)
-    except Exception as e:
-        print(f"Pricing API Error: {e}")
-    return 0.0
+# ──────────────────────────────────────────────────────────────────────
+# Root
+# ──────────────────────────────────────────────────────────────────────
 
 @app.get("/")
-def home():
-    return {"message": "PokéPrice Inference API is Running"}
-
-@app.post("/scan", response_model=ScanResponse)
-async def scan_card(file: UploadFile = File(...)):
-    if not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="File must be an image")
-    
-    contents = await file.read()
-    
-    try:
-        card_name, confidence = model.predict(contents)
-        
-        # Debug logging
-        print(f"Prediction: {card_name} ({confidence:.4f})")
-        
-        # Get Top 3 for debugging context (Safe Mode)
-        try:
-            with torch.no_grad():
-                img_tensor = model.transform(Image.open(io.BytesIO(contents)).convert('RGB')).unsqueeze(0).to(model.device)
-                outputs = model.backbone(img_tensor)
-                probs = torch.nn.functional.softmax(outputs, dim=1)
-                top3_prob, top3_idx = torch.topk(probs, 3)
-                
-                print("Top 3 Predictions:")
-                for i in range(3):
-                    idx = top3_idx[0][i].item()
-                    prob = top3_prob[0][i].item()
-                    cls = model.classes[idx]
-                    print(f"  {i+1}: {cls} ({prob:.4f})")
-        except Exception as debug_err:
-            print(f"Debug logging failed (non-fatal): {debug_err}")
-            
-    except Exception as e:
-        print(f"Prediction Error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-    # Parse clean name from folder structure (e.g. "base1-4_Charizard" -> "Charizard")
-    clean_name = card_name.split('_')[-1] if '_' in card_name else card_name
-    
-    price = get_price(clean_name)
-    
-    return ScanResponse(
-        card_name=clean_name,
-        variant="Unlimited",
-        confidence=confidence,
-        price_usd=round(price, 2)
-    )
-
-if __name__ == "__main__":
-    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
+def root():
+    return {
+        "name": settings.APP_TITLE,
+        "version": settings.APP_VERSION,
+        "status": "running",
+        "docs": "/docs",
+    }
