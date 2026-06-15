@@ -211,7 +211,7 @@ class ScanPipeline:
         # ──────────────────────────────────────────────────────────
         # Step 5: Price Lookup
         # ──────────────────────────────────────────────────────────
-        logger.debug("Step 4: Looking up price for %s …", result.final_card_name)
+        logger.debug("Step 5: Looking up price for %s …", result.final_card_name)
         clean_name = self._extract_clean_name(result.final_card_name)
         try:
             price_info = self.price_service.get_price(clean_name, db=db)

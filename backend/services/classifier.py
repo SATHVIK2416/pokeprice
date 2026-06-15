@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
-import timm
 import torch
 import torch.nn.functional as F
 from PIL import Image
@@ -102,6 +101,14 @@ class CardClassifier:
             raise FileNotFoundError(f"Model file not found: {self.model_path}")
 
         logger.info("Loading model from %s on %s …", self.model_path, self.device)
+
+        # Lazy import timm — only needed when model is actually loaded
+        try:
+            import timm
+        except ImportError:
+            raise ImportError(
+                "timm is required for model inference. Install with: pip install timm"
+            )
 
         checkpoint = torch.load(self.model_path, map_location=self.device, weights_only=False)
 

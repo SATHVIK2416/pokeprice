@@ -28,9 +28,12 @@ import logging
 import os
 import sys
 import time
+import random
 from pathlib import Path
 from typing import Optional
 
+import cv2
+import albumentations as A
 import numpy as np
 import timm
 import torch
@@ -39,7 +42,7 @@ import torch.nn.functional as F
 from torch.cuda.amp import GradScaler, autocast
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
-from torch.utils.data import DataLoader, Dataset, random_split
+from torch.utils.data import DataLoader, Dataset
 from torch.utils.tensorboard import SummaryWriter
 from torchvision import transforms
 from PIL import Image
@@ -49,7 +52,8 @@ from tqdm import tqdm
 # Configuration defaults
 # ──────────────────────────────────────────────────────────────────────
 
-DATA_DIR = Path(__file__).resolve().parent / "data_synthetic"
+DATA_DIR = Path(__file__).resolve().parent / "data"
+DEFAULT_BACKGROUNDS_DIR = Path(__file__).resolve().parent / "backgrounds"
 OUTPUT_DIR = Path(__file__).resolve().parent / "checkpoints"
 LOG_DIR = Path(__file__).resolve().parent / "runs"
 
@@ -77,95 +81,289 @@ logger = logging.getLogger(__name__)
 # Dataset
 # ──────────────────────────────────────────────────────────────────────
 
+# Pokémon card aspect ratio (standard: 2.5" × 3.5" = 5:7)
+CARD_ASPECT_RATIO = 5.0 / 7.0
+
+def load_backgrounds(backgrounds_dir: Path) -> list[np.ndarray]:
+    """Load all background images from a directory into memory."""
+    if not backgrounds_dir.exists():
+        logger.warning(
+            "Backgrounds directory not found: %s. Using solid-color fallbacks.",
+            backgrounds_dir,
+        )
+        return _generate_fallback_backgrounds()
+
+    exts = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+    bg_files = sorted(
+        p for p in backgrounds_dir.iterdir() if p.suffix.lower() in exts
+    )
+
+    if not bg_files:
+        logger.warning("No background images found. Using solid-color fallbacks.")
+        return _generate_fallback_backgrounds()
+
+    backgrounds = []
+    for fp in tqdm(bg_files, desc="Loading backgrounds", unit="img"):
+        try:
+            img = cv2.imdecode(np.fromfile(str(fp), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        except Exception:
+            img = None
+        if img is not None:
+            img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            backgrounds.append(img)
+
+    logger.info("Loaded %d background images.", len(backgrounds))
+    return backgrounds
+
+
+def _generate_fallback_backgrounds() -> list[np.ndarray]:
+    """Generate synthetic solid-color and gradient backgrounds."""
+    backgrounds = []
+    colours = [
+        (139, 90, 43),   # saddle brown (wood)
+        (160, 82, 45),   # sienna
+        (205, 133, 63),  # peru
+        (210, 180, 140), # tan (playmat)
+        (70, 130, 180),  # steel blue (playmat)
+        (60, 60, 60),    # dark grey (playmat)
+        (34, 139, 34),   # forest green (playmat)
+        (128, 0, 0),     # maroon
+        (47, 79, 79),    # dark slate grey (carpet)
+        (112, 128, 144), # slate grey
+    ]
+    for col in colours:
+        bg = np.full((1024, 768, 3), col, dtype=np.uint8)
+        noise = np.random.randint(0, 20, bg.shape, dtype=np.uint8)
+        bg = np.clip(bg.astype(np.int16) + noise - 10, 0, 255).astype(np.uint8)
+        backgrounds.append(bg)
+    logger.info("Generated %d fallback solid-colour backgrounds.", len(backgrounds))
+    return backgrounds
+
+
+def build_card_transform(target_size: int) -> A.Compose:
+    return A.Compose(
+        [
+            A.Perspective(
+                scale=(0.02, 0.08),
+                keep_size=False,
+                border_mode=cv2.BORDER_CONSTANT,
+                fill=0,
+                fit_output=True,
+                p=0.9,
+            ),
+            A.Rotate(
+                limit=(-8, 8),
+                border_mode=cv2.BORDER_CONSTANT,
+                fill=0,
+                p=0.8,
+            ),
+            A.Affine(
+                scale=(0.85, 1.1),
+                rotate=(-5, 5),
+                shear=(-3, 3),
+                border_mode=cv2.BORDER_CONSTANT,
+                fill=0,
+                p=0.7,
+            ),
+            A.RandomSizedCrop(
+                min_max_height=(int(target_size * 0.75), target_size),
+                size=(target_size, target_size),
+                w2h_ratio=CARD_ASPECT_RATIO,
+                p=1.0,
+            ),
+        ],
+    )
+
+
+def build_photometric_transform() -> A.Compose:
+    return A.Compose(
+        [
+            A.RandomBrightnessContrast(
+                brightness_limit=0.25,
+                contrast_limit=0.25,
+                p=0.8,
+            ),
+            A.RandomGamma(gamma_limit=(80, 120), p=0.5),
+            A.ColorJitter(
+                brightness=0.15,
+                contrast=0.15,
+                saturation=0.15,
+                hue=0.05,
+                p=0.6,
+            ),
+            A.RandomSunFlare(
+                flare_roi=(0, 0, 1, 0.5),
+                angle_range=(0, 1),
+                num_flare_circles_range=(1, 3),
+                src_radius=200,
+                src_color=(255, 255, 255),
+                p=0.3,
+            ),
+            A.RandomShadow(
+                shadow_roi=(0, 0.3, 1, 0.7),
+                num_shadows_limit=(1, 2),
+                shadow_dimension=5,
+                p=0.4,
+            ),
+            A.OneOf(
+                [
+                    A.MotionBlur(blur_limit=(3, 9), p=0.6),
+                    A.GaussianBlur(blur_limit=(3, 7), p=0.4),
+                ],
+                p=0.35,
+            ),
+            A.GaussNoise(std_range=(0.1, 0.3), p=0.5),
+            A.ISONoise(color_shift=(0.01, 0.05), intensity=(0.05, 0.25), p=0.4),
+            A.ImageCompression(quality_range=(50, 95), p=0.5),
+            A.Resize(384, 384, p=1.0),
+        ],
+    )
+
+
+def composite_card_on_background(
+    card_rgba: np.ndarray,
+    background: np.ndarray,
+    target_size: int,
+) -> np.ndarray:
+    bg_h, bg_w = background.shape[:2]
+
+    if bg_h < target_size or bg_w < target_size:
+        scale = max(target_size / bg_h, target_size / bg_w)
+        new_h, new_w = int(bg_h * scale), int(bg_w * scale)
+        background = cv2.resize(background, (new_w, new_h))
+        bg_h, bg_w = new_h, new_w
+
+    y_start = random.randint(0, bg_h - target_size)
+    x_start = random.randint(0, bg_w - target_size)
+    bg_crop = background[y_start : y_start + target_size, x_start : x_start + target_size].copy()
+
+    card_h, card_w = card_rgba.shape[:2]
+    card_scale = target_size / max(card_h, card_w) * random.uniform(0.65, 0.90)
+    new_card_h = int(card_h * card_scale)
+    new_card_w = int(card_w * card_scale)
+    card_resized = cv2.resize(card_rgba, (new_card_w, new_card_h))
+
+    y_offset = random.randint(0, target_size - new_card_h)
+    x_offset = random.randint(0, target_size - new_card_w)
+
+    if card_resized.shape[2] == 4:
+        alpha = card_resized[:, :, 3:4] / 255.0
+        rgb = card_resized[:, :, :3]
+    else:
+        alpha = np.ones((new_card_h, new_card_w, 1), dtype=np.float32)
+        rgb = card_resized
+
+    roi = bg_crop[y_offset : y_offset + new_card_h, x_offset : x_offset + new_card_w]
+    blended = (rgb.astype(np.float32) * alpha + roi.astype(np.float32) * (1 - alpha)).astype(np.uint8)
+    bg_crop[y_offset : y_offset + new_card_h, x_offset : x_offset + new_card_w] = blended
+
+    return bg_crop
+
+
 class CardDataset(Dataset):
     """
-    PyTorch Dataset for Pokémon card images organised as:
-        data_synthetic/
-            {class_name}/
-                image_001.jpg
-                image_002.jpg
-                …
+    Online-augmented PyTorch Dataset for Pokémon card images.
+    Loads clean scans on-the-fly and applies realistic visual transforms.
     """
 
-    def __init__(self, root: Path, transform: Optional[transforms.Compose] = None):
-        self.root = root
-        self.transform = transform
+    def __init__(
+        self,
+        samples: list[tuple[Path, str]],
+        classes: list[str],
+        class_to_idx: dict[str, int],
+        backgrounds: list[np.ndarray],
+        target_size: int,
+        is_train: bool = True,
+    ):
+        self.samples = samples
+        self.classes = classes
+        self.class_to_idx = class_to_idx
+        self.backgrounds = backgrounds
+        self.target_size = target_size
+        self.is_train = is_train
 
-        self.samples: list[tuple[Path, int]] = []
-        self.classes: list[str] = []
-        self.class_to_idx: dict[str, int] = {}
+        # Build Albumentations pipelines
+        self.spatial_transform = build_card_transform(target_size)
+        self.photo_transform = build_photometric_transform()
 
-        self._discover()
-
-    def _discover(self) -> None:
-        """Walk the directory and build the class index."""
-        class_dirs = sorted(
-            d for d in self.root.iterdir() if d.is_dir() and not d.name.startswith(".")
+        self.pytorch_transform = transforms.Compose(
+            [
+                transforms.ToTensor(),
+                transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            ]
         )
-        if not class_dirs:
-            raise RuntimeError(f"No class directories found in {self.root}")
-
-        self.classes = [d.name for d in class_dirs]
-        self.class_to_idx = {name: idx for idx, name in enumerate(self.classes)}
-
-        for class_dir in class_dirs:
-            class_idx = self.class_to_idx[class_dir.name]
-            for img_path in sorted(class_dir.iterdir()):
-                if img_path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
-                    self.samples.append((img_path, class_idx))
-
-        logger.info("Dataset: %d classes, %d samples from %s",
-                     len(self.classes), len(self.samples), self.root)
 
     def __len__(self) -> int:
         return len(self.samples)
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, int]:
         img_path, label = self.samples[idx]
-        image = Image.open(img_path).convert("RGB")
 
-        if self.transform:
-            image = self.transform(image)
+        # Load clean card scan (handling Unicode names via numpy)
+        try:
+            card = cv2.imdecode(np.fromfile(str(img_path), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        except Exception:
+            card = None
 
-        return image, label
+        if card is None:
+            logger.warning("Failed to load image: %s", img_path)
+            card = np.zeros((700, 500, 3), dtype=np.uint8)
 
-    def get_class_weights(self) -> torch.Tensor:
-        """Compute inverse-frequency class weights for imbalanced datasets."""
-        counts = np.zeros(len(self.classes), dtype=np.int64)
-        for _, label in self.samples:
-            counts[label] += 1
-        # Inverse frequency, capped
-        weights = 1.0 / (counts + 1)
-        weights = weights / weights.sum() * len(self.classes)
-        return torch.tensor(weights, dtype=torch.float32)
+        # Convert to BGR/RGBA to RGB/RGBA
+        if card.shape[2] == 3:
+            card = cv2.cvtColor(card, cv2.COLOR_BGR2RGBA)
+        elif card.shape[2] == 4:
+            card = cv2.cvtColor(card, cv2.COLOR_BGRA2RGBA)
 
+        if self.is_train:
+            # Step 1: Spatial perspective warp
+            warped = self.spatial_transform(image=card)["image"]
 
-# ──────────────────────────────────────────────────────────────────────
-# Transforms
-# ──────────────────────────────────────────────────────────────────────
+            # Step 2: Crop a random background & overlay warped card
+            bg = random.choice(self.backgrounds)
+            composited = composite_card_on_background(warped, bg, self.target_size)
 
-def build_train_transform(image_size: int) -> transforms.Compose:
-    """Training augmentations (on top of already-augmented synthetic data)."""
-    return transforms.Compose(
-        [
-            transforms.RandomResizedCrop(image_size, scale=(0.8, 1.0)),
-            transforms.RandomHorizontalFlip(p=0.5),
-            transforms.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1, hue=0.02),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-        ]
-    )
+            # Step 3: Environmental / photometric effects
+            final = self.photo_transform(image=composited)["image"]
+        else:
+            # Validation: deterministic overlay with proper background crop
+            bg = self.backgrounds[idx % len(self.backgrounds)]
+            h, w = card.shape[:2]
+            
+            # Simple centering with fixed scale
+            card_scale = self.target_size / max(h, w) * 0.8
+            new_h, new_w = int(h * card_scale), int(w * card_scale)
+            card_resized = cv2.resize(card, (new_w, new_h))
+            
+            # Crop background to square (preserving aspect ratio) instead of stretching
+            bg_h, bg_w = bg.shape[:2]
+            if bg_h < self.target_size or bg_w < self.target_size:
+                scale = max(self.target_size / bg_h, self.target_size / bg_w)
+                bg = cv2.resize(bg, (int(bg_w * scale), int(bg_h * scale)))
+                bg_h, bg_w = bg.shape[:2]
+            y_start = (bg_h - self.target_size) // 2
+            x_start = (bg_w - self.target_size) // 2
+            bg_crop = bg[y_start : y_start + self.target_size, x_start : x_start + self.target_size].copy()
+            y_offset = (self.target_size - new_h) // 2
+            x_offset = (self.target_size - new_w) // 2
 
+            if card_resized.shape[2] == 4:
+                alpha = card_resized[:, :, 3:4] / 255.0
+                rgb = card_resized[:, :, :3]
+            else:
+                alpha = np.ones((new_h, new_w, 1), dtype=np.float32)
+                rgb = card_resized
 
-def build_val_transform(image_size: int) -> transforms.Compose:
-    """Validation transforms — no augmentation, just resize + normalise."""
-    return transforms.Compose(
-        [
-            transforms.Resize((image_size, image_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-        ]
-    )
+            roi = bg_crop[y_offset : y_offset + new_h, x_offset : x_offset + new_w]
+            blended = (rgb.astype(np.float32) * alpha + roi.astype(np.float32) * (1 - alpha)).astype(np.uint8)
+            bg_crop[y_offset : y_offset + new_h, x_offset : x_offset + new_w] = blended
+            final = bg_crop
+
+        # Convert to tensor & normalize
+        final_pil = Image.fromarray(final)
+        tensor = self.pytorch_transform(final_pil)
+
+        return tensor, self.class_to_idx[label]
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -342,7 +540,7 @@ def save_checkpoint(
         },
         path,
     )
-    logger.info("Checkpoint saved → %s", path)
+    logger.info("Checkpoint saved -> %s", path)
     return path
 
 
@@ -364,7 +562,7 @@ def save_final_model(
         },
         path,
     )
-    logger.info("Final model saved → %s", path)
+    logger.info("Final model saved -> %s", path)
     return path
 
 
@@ -378,7 +576,9 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR,
-                        help="Path to synthetic dataset directory.")
+                        help="Path to clean dataset directory.")
+    parser.add_argument("--backgrounds-dir", type=Path, default=DEFAULT_BACKGROUNDS_DIR,
+                        help="Path to background images directory.")
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR,
                         help="Directory to save checkpoints and final model.")
     parser.add_argument("--log-dir", type=Path, default=LOG_DIR,
@@ -403,6 +603,8 @@ def main():
                         help="Train from scratch (no ImageNet pretraining).")
     parser.add_argument("--resume", type=Path, default=None,
                         help="Resume from a checkpoint file.")
+    parser.add_argument("--limit-classes", type=int, default=None,
+                        help="Limit to first N classes (for quick testing).")
     parser.add_argument("--seed", type=int, default=SEED,
                         help=f"Random seed (default: {SEED}).")
     args = parser.parse_args()
@@ -410,6 +612,7 @@ def main():
     # ── Reproducibility ────────────────────────────────────────────
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
+    random.seed(args.seed)
     torch.backends.cudnn.benchmark = True  # optimise for fixed input size
 
     # ── Device ─────────────────────────────────────────────────────
@@ -420,20 +623,64 @@ def main():
                      torch.cuda.get_device_name(0),
                      torch.cuda.get_device_properties(0).total_mem / 1e9)
 
-    # ── Dataset & splits ──────────────────────────────────────────
-    full_dataset = CardDataset(args.data_dir, transform=None)
-    num_classes = len(full_dataset.classes)
-    logger.info("Total classes: %d", num_classes)
+    # ── Discover clean card scans and classes ─────────────────────
+    logger.info("Discovering clean card scans from %s ...", args.data_dir)
+    exts = {".png", ".jpg", ".jpeg", ".webp"}
+    set_dirs = sorted(
+        d for d in args.data_dir.iterdir() if d.is_dir() and not d.name.startswith(".")
+    )
+    
+    card_samples = []
+    for set_dir in set_dirs:
+        set_id = set_dir.name.split("_")[0]
+        for img_path in sorted(set_dir.iterdir()):
+            if img_path.suffix.lower() in exts and not img_path.name.startswith("."):
+                card_stem = img_path.stem
+                class_label = f"{set_id}-{card_stem}"
+                card_samples.append((img_path, class_label))
+                
+    # Sort and build class mapping
+    classes = sorted(list(set(label for _, label in card_samples)))
+    class_to_idx = {name: idx for idx, name in enumerate(classes)}
+    num_classes = len(classes)
+    logger.info("Discovered %d card classes with %d total images.", num_classes, len(card_samples))
 
-    val_size = max(1, int(len(full_dataset) * args.val_split))
-    train_size = len(full_dataset) - val_size
+    # ── Limit classes for quick testing ─────────────────────────────
+    if args.limit_classes and args.limit_classes < num_classes:
+        limited_classes = set(classes[: args.limit_classes])
+        card_samples = [(p, l) for p, l in card_samples if l in limited_classes]
+        classes = sorted(list(limited_classes))
+        class_to_idx = {name: idx for idx, name in enumerate(classes)}
+        num_classes = len(classes)
+        logger.info("Limited to %d classes with %d total images.", num_classes, len(card_samples))
 
-    generator = torch.Generator().manual_seed(args.seed)
-    train_ds, val_ds = random_split(full_dataset, [train_size, val_size], generator=generator)
+    # ── Split dataset ─────────────────────────────────────────────
+    # Shuffle card list deterministically
+    random.shuffle(card_samples)
+    val_size = max(1, int(len(card_samples) * args.val_split))
+    val_samples = card_samples[:val_size]
+    train_samples = card_samples[val_size:]
+    
+    # ── Load backgrounds ──────────────────────────────────────────
+    backgrounds = load_backgrounds(args.backgrounds_dir)
 
-    # Reassign transforms (cannot pickle transforms in dataset split)
-    train_ds.dataset.transform = build_train_transform(IMAGE_SIZE)   # type: ignore[union-attr]
-    val_ds.dataset.transform = build_val_transform(IMAGE_SIZE)       # type: ignore[union-attr]
+    # ── Create datasets ───────────────────────────────────────────
+    train_ds = CardDataset(
+        samples=train_samples,
+        classes=classes,
+        class_to_idx=class_to_idx,
+        backgrounds=backgrounds,
+        target_size=IMAGE_SIZE,
+        is_train=True
+    )
+    val_ds = CardDataset(
+        samples=val_samples,
+        classes=classes,
+        class_to_idx=class_to_idx,
+        backgrounds=backgrounds,
+        target_size=IMAGE_SIZE,
+        is_train=False
+    )
 
     train_loader = DataLoader(
         train_ds,
@@ -525,7 +772,7 @@ def main():
 
         # Save checkpoint
         save_checkpoint(
-            model, optimizer, scaler, epoch, full_dataset.classes,
+            model, optimizer, scaler, epoch, classes,
             args.output_dir, "checkpoint_latest.pt",
         )
 
@@ -533,27 +780,27 @@ def main():
         if val_acc > best_acc:
             best_acc = val_acc
             save_checkpoint(
-                model, optimizer, scaler, epoch, full_dataset.classes,
+                model, optimizer, scaler, epoch, classes,
                 args.output_dir, "checkpoint_best.pt",
             )
-            logger.info("★ New best model! Accuracy: %.2f%%", best_acc)
+            logger.info("* New best model! Accuracy: %.2f%%", best_acc)
 
     total_time = time.time() - total_start
     logger.info("Training complete in %.1f minutes. Best accuracy: %.2f%%",
                  total_time / 60, best_acc)
 
     # ── Final evaluation: Top-5 accuracy ──────────────────────────
-    logger.info("Computing final Top-K accuracy on validation set …")
+    logger.info("Computing final Top-K accuracy on validation set...")
     topk = compute_topk_accuracy(model, val_loader, device, k=(1, 5))
     for k, acc in sorted(topk.items()):
         logger.info("  Top-%d accuracy: %.2f%%", k, acc)
         writer.add_scalar("val/top{}_accuracy".format(k), acc, args.epochs)
 
     # ── Save production model ─────────────────────────────────────
-    save_final_model(model, full_dataset.classes, args.output_dir)
+    save_final_model(model, classes, args.output_dir)
 
     writer.close()
-    logger.info("All done. Checkpoints → %s | Logs → %s", args.output_dir, args.log_dir)
+    logger.info("All done. Checkpoints -> %s | Logs -> %s", args.output_dir, args.log_dir)
 
 
 if __name__ == "__main__":

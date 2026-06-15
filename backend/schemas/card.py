@@ -27,7 +27,7 @@ class ScanRequest(BaseModel):
 class PredictionItem(BaseModel):
     """A single class prediction."""
     rank: int
-    class_name: str = Field(alias="class")
+    class_name: str
     confidence: float
     ocr_boost: Optional[float] = Field(default=None, description="Confidence boost from OCR cross-referencing")
 

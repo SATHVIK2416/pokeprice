@@ -166,11 +166,27 @@ async def scan_card(
     _log_scan(db, result, current_user)
 
     # ── Build response ──────────────────────────────────────────
+    class_label = result.final_card_name
+    card_name = class_label
+    set_name = None
+    card_number = None
+
+    if class_label and "_" in class_label:
+        prefix, name_part = class_label.split("_", 1)
+        card_name = name_part.replace("-", " ").replace("_", " ")
+        if "-" in prefix:
+            # Split from right in case set_id contains a hyphen
+            set_id, num_part = prefix.rsplit("-", 1)
+            set_name = set_id
+            card_number = num_part
+
     return ScanResponse(
         success=result.success,
         card=CardInfo(
-            name=result.final_card_name,
+            name=card_name,
             confidence=round(result.final_confidence, 4),
+            set_name=set_name,
+            card_number=card_number,
         ),
         predictions=[
             PredictionItem(

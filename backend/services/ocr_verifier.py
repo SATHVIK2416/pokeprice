@@ -219,6 +219,8 @@ class OCRVerifier:
             # Bonus for card number match
             if ocr_number and ocr_number in cls:
                 bonus += 0.20
+            elif ocr_result.card_number_in_set and f"-{ocr_result.card_number_in_set.lower()}-" in f"-{cls}-":
+                bonus += 0.20
 
             # Apply bonus (capped)
             new_conf = min(pred["confidence"] + bonus, 1.0)
