@@ -17,6 +17,8 @@ import {
   ProcessingScreen,
   ResultsScreen,
   HistoryScreen,
+  ForgotPasswordScreen,
+  ResetPasswordScreen,
 } from './src/screens';
 import { restoreSession } from './src/store/authSlice';
 import { COLORS } from './src/utils/constants';
@@ -82,6 +84,12 @@ function AppContent() {
 
             {/* Register - New account screen */}
             <Stack.Screen name="Register" component={RegisterScreen} />
+
+            {/* Forgot Password screen */}
+            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+
+            {/* Reset Password screen */}
+            <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
 
             {/* Home - Landing screen */}
             <Stack.Screen name="Home" component={HomeScreen} />

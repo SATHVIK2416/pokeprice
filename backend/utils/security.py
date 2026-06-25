@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import secrets
+import string
 import uuid
 
 import bcrypt
@@ -75,10 +76,10 @@ def decode_token(token: str) -> dict:
 
 def generate_reset_token() -> str:
     """
-    Generate a cryptographically secure random token for password reset.
-    Returns a URL-safe 64-character string (48 bytes of entropy).
+    Generate a 6-character alphanumeric uppercase token for password reset.
     """
-    return secrets.token_urlsafe(48)
+    alphabet = string.ascii_uppercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(6))
 
 
 def get_reset_token_expiry() -> datetime:

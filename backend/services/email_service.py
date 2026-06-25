@@ -111,8 +111,9 @@ def send_password_reset_email(to_email: str, display_name: str, reset_token: str
     text_body = (
         f"Hi {display_name},\n\n"
         "We received a request to reset your PokéPrice account password.\n\n"
-        f"Reset your password by opening this link in your browser:\n{reset_url}\n\n"
-        "This link expires in 1 hour.\n\n"
+        f"Your password reset token is:\n\n{reset_token}\n\n"
+        "Please copy and paste this token into the PokéPrice app to reset your password.\n"
+        "This token expires in 1 hour.\n\n"
         "If you did not request a password reset, you can safely ignore this email.\n\n"
         "— The PokéPrice Team"
     )
@@ -124,20 +125,15 @@ def send_password_reset_email(to_email: str, display_name: str, reset_token: str
     <h1 style="color: #e94560;">PokéPrice</h1>
     <p>Hi <strong>{display_name}</strong>,</p>
     <p>We received a request to reset your PokéPrice account password.</p>
-    <p>
-        <a href="{reset_url}"
-           style="display: inline-block; padding: 12px 24px; margin: 16px 0;
-                  background-color: #e94560; color: #ffffff; text-decoration: none;
-                  border-radius: 6px; font-weight: 600;">
-            Reset Password
-        </a>
-    </p>
+    <p>Your password reset token is:</p>
+    <div style="background-color: #f4f4f9; padding: 16px; border-radius: 8px; font-family: monospace; font-size: 18px; text-align: center; margin: 24px 0; letter-spacing: 1px; word-break: break-all;">
+        <strong>{reset_token}</strong>
+    </div>
     <p style="color: #555;">
-        Or copy this link:<br>
-        <span style="font-size: 13px;">{reset_url}</span>
+        Please copy and paste this token into the PokéPrice app to reset your password.
     </p>
     <p style="color: #888; font-size: 13px;">
-        This link expires in 1 hour. If you did not request a password reset,
+        This token expires in 1 hour. If you did not request a password reset,
         you can safely ignore this email.
     </p>
     <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">

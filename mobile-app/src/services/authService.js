@@ -280,3 +280,70 @@ export const checkExistingSession = async () => {
         return null;
     }
 };
+
+/**
+ * Request a password reset email.
+ * @param {string} email
+ * @returns {Promise<Object>} { success, message?, error? }
+ */
+export const forgotPassword = async (email) => {
+    try {
+        const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.FORGOT_PASSWORD}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            return {
+                success: false,
+                error: data.detail || 'Failed to request password reset',
+            };
+        }
+
+        return { success: true, message: data.message };
+    } catch (error) {
+        return {
+            success: false,
+            error: error.message || 'Network error. Please check your connection.',
+        };
+    }
+};
+
+/**
+ * Reset password using the token received in email.
+ * @param {string} token
+ * @param {string} newPassword
+ * @returns {Promise<Object>} { success, message?, error? }
+ */
+export const resetPassword = async (token, newPassword) => {
+    try {
+        const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.RESET_PASSWORD}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, new_password: newPassword }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            let errorMsg = 'Failed to reset password';
+            if (data.detail) {
+                errorMsg = Array.isArray(data.detail) ? data.detail.map(e => e.msg).join(', ') : data.detail;
+            }
+            return {
+                success: false,
+                error: errorMsg,
+            };
+        }
+
+        return { success: true, message: data.message };
+    } catch (error) {
+        return {
+            success: false,
+            error: error.message || 'Network error. Please check your connection.',
+        };
+    }
+};
