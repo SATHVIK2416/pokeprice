@@ -14,6 +14,8 @@ from schemas.auth import (
     TokenResponse,
     UserProfileUpdateRequest,
     MessageResponse,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
 )
 from utils.security import (
     hash_password,
@@ -21,10 +23,13 @@ from utils.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    generate_reset_token,
+    get_reset_token_expiry,
 )
 from utils.token_blacklist import blacklist_token
 from middleware.auth import get_current_user
 from config import get_settings
+from services.email_service import send_password_reset_email
 
 import jwt as pyjwt
 
@@ -248,3 +253,87 @@ def delete_account(
     db.commit()
 
     return MessageResponse(message="Account has been deactivated")
+
+
+# ─────────────────────────────────────────────
+# POST /auth/forgot-password
+# ─────────────────────────────────────────────
+@router.post("/forgot-password", response_model=MessageResponse)
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    """
+    Request a password reset email.
+
+    Always returns the same success message regardless of whether the email
+    exists — this prevents account enumeration attacks.
+    """
+    user = db.query(User).filter(User.email == payload.email).first()
+
+    if user and user.is_active:
+        # Invalidate any previous reset token for this user
+        user.reset_token = None
+        user.reset_token_expires_at = None
+        db.flush()
+
+        # Generate and store a new reset token
+        token = generate_reset_token()
+        user.reset_token = token
+        user.reset_token_expires_at = get_reset_token_expiry()
+        db.commit()
+
+        # Send the reset email in the background (non-blocking)
+        send_password_reset_email(
+            to_email=user.email,
+            display_name=user.display_name or user.username,
+            reset_token=token,
+        )
+
+    # Always return success to prevent email enumeration
+    return MessageResponse(
+        message="If an account with that email exists, "
+        "a password reset link has been sent."
+    )
+
+
+# ─────────────────────────────────────────────
+# POST /auth/reset-password
+# ─────────────────────────────────────────────
+@router.post("/reset-password", response_model=MessageResponse)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    """
+    Reset the password using a valid reset token.
+
+    The token must match, not be expired, and belong to an active user.
+    Tokens are single-use: they are cleared after a successful reset.
+    """
+    from datetime import datetime as dt, timezone as tz  # noqa: F811 — local re-import
+
+    user = db.query(User).filter(User.reset_token == payload.token).first()
+
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token",
+        )
+
+    # Check expiry
+    now = dt.now(tz.utc)
+    if user.reset_token_expires_at is None or user.reset_token_expires_at < now:
+        # Clear the expired token
+        user.reset_token = None
+        user.reset_token_expires_at = None
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Reset token has expired. Please request a new one.",
+        )
+
+    # Update password and clear the reset token (single-use)
+    user.password_hash = hash_password(payload.new_password)
+    user.reset_token = None
+    user.reset_token_expires_at = None
+    user.updated_at = now
+    db.commit()
+
+    return MessageResponse(
+        message="Password has been reset successfully. You can now log in."
+    )

@@ -1,6 +1,7 @@
 """Password hashing (bcrypt) and JWT token creation/verification."""
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import secrets
 import uuid
 
 import bcrypt
@@ -70,3 +71,18 @@ def decode_token(token: str) -> dict:
     Decode and verify a JWT token. Raises jwt.ExpiredSignatureError or jwt.InvalidTokenError.
     """
     return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+
+
+def generate_reset_token() -> str:
+    """
+    Generate a cryptographically secure random token for password reset.
+    Returns a URL-safe 64-character string (48 bytes of entropy).
+    """
+    return secrets.token_urlsafe(48)
+
+
+def get_reset_token_expiry() -> datetime:
+    """Return the expiry datetime for a newly generated reset token."""
+    return datetime.now(timezone.utc) + timedelta(
+        minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+    )

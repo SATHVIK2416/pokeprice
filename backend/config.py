@@ -47,6 +47,21 @@ class Settings(BaseSettings):
     SCAN_RATE_LIMIT_PER_MINUTE: int = 30
     """Max scan requests per minute per IP (0 = unlimited)."""
 
+    # ── Email ───────────────────────────────────────────────────
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = "noreply@pokeprice.app"
+    SMTP_USE_TLS: bool = True
+    EMAIL_BACKEND: str = "console"
+    """Email backend: 'smtp' for real delivery, 'console' for development logging."""
+
+    # ── Password Reset ──────────────────────────────────────────
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
+    FRONTEND_URL: str = "http://localhost:19006"
+    """Base URL of the frontend for constructing password reset links."""
+
     # ── App ─────────────────────────────────────────────────────
     APP_ENV: str = "development"
     APP_DEBUG: bool = False
