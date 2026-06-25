@@ -22,19 +22,39 @@ logger = logging.getLogger(__name__)
 # Lazy import — EasyOCR is heavy (~200 MB model download on first use)
 _easyocr_reader = None
 
+# Character allowlist for OCR — restricts recognition to alphanumeric
+# characters and basic punctuation found on trading cards. This reduces
+# the search space, speeds up inference, and prevents hallucination of
+# obscure symbols from card artwork.
+OCR_ALLOWLIST = (
+    "0123456789"
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "abcdefghijklmnopqrstuvwxyz"
+    " /-.,#&'\"!?()"
+)
 
-def _get_reader():
+
+def _get_reader(use_gpu: bool = True):
     """Lazy-load the EasyOCR reader (singleton)."""
     global _easyocr_reader
     if _easyocr_reader is None:
         try:
+            import torch  # only needed for GPU detection
+            gpu_available = torch.cuda.is_available()
+        except ImportError:
+            gpu_available = False
+
+        actual_gpu = use_gpu and gpu_available
+        try:
             import easyocr
             _easyocr_reader = easyocr.Reader(
                 ["en"],
-                gpu=True,  # uses GPU if available
+                gpu=actual_gpu,
                 verbose=False,
             )
-            logger.info("EasyOCR reader initialised (English).")
+            logger.info(
+                "EasyOCR reader initialised (English, gpu=%s).", actual_gpu
+            )
         except Exception as exc:
             logger.error("Failed to initialise EasyOCR: %s", exc)
             raise
@@ -89,7 +109,7 @@ class OCRVerifier:
     @property
     def reader(self):
         if self._reader is None:
-            self._reader = _get_reader()
+            self._reader = _get_reader(self.use_gpu)
         return self._reader
 
     def extract(self, image: np.ndarray) -> OCRResult:
@@ -120,12 +140,16 @@ class OCRVerifier:
 
         # ── Run OCR on both regions ────────────────────────────────
         try:
-            top_results = reader.readtext(top_region, detail=0, paragraph=False)
+            top_results = reader.readtext(
+                top_region, detail=0, paragraph=False, allowlist=OCR_ALLOWLIST
+            )
         except Exception:
             top_results = []
 
         try:
-            bottom_results = reader.readtext(bottom_region, detail=0, paragraph=False)
+            bottom_results = reader.readtext(
+                bottom_region, detail=0, paragraph=False, allowlist=OCR_ALLOWLIST
+            )
         except Exception:
             bottom_results = []
 

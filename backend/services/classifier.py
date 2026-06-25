@@ -60,7 +60,7 @@ class ClassificationResult:
 
 class CardClassifier:
     """
-    ConvNeXt V2 Tiny inference wrapper for Pokémon card classification.
+    ConvNeXt V2 Atto inference wrapper for Pokémon card classification.
 
     Usage:
         classifier = CardClassifier(model_path="model/card_model_final.pt")
@@ -89,8 +89,8 @@ class CardClassifier:
 
         self.model: Optional[torch.nn.Module] = None
         self.classes: list[str] = []
-        self.image_size: int = 384
-        self.model_name: str = "convnextv2_tiny"
+        self.image_size: int = 224
+        self.model_name: str = "convnextv2_atto"
         self.transform: Optional[transforms.Compose] = None
 
         self._load_model()

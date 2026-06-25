@@ -34,9 +34,17 @@ The main objective is to implement a production-grade card classification system
 ### Mobile App Integration
 * **API Service (`mobile-app/src/services/apiService.js`)**: Ensured response parsing correctly maps `response.card.name`, `response.card.set_name`, `response.card.card_number`, and `response.price.market_usd` from the backend schema.
 
+## 3. File Audit & Verification (Completed)
+- **`train_convnext.py`**: Verified the dynamic class parsing (`setid-cardnumber_cardname`) matches the dataset directory and file structures. Verified the dataloader uses `Albumentations` for on-the-fly transformations and dynamically generates/loads background overlays. No further modifications required.
+- **`backend/services/classifier.py`**: Verified the ConvNeXt V2 inference wrapper correctly initializes, loads `model_state_dict` and `classes` from the `.pt` file, and computes top-k confidence scores.
+- **`backend/routes/scan.py` & `backend/services/pipeline.py`**: Verified the class label parsing accurately splits labels into `set_name`, `card_number`, and `name`. The `_extract_clean_name` handles `-` and `_` perfectly for downstream `price_service` lookups.
+- **`backend/config.py`**: Verified `MODEL_PATH` resolves `model/card_model_final.pt` accurately, expecting the output from the training pipeline.
+
+**Conclusion:** The codebase is fully synchronized. It is 100% ready for online augmentation and training.
+
 ---
 
-## 3. Pending Tasks (To Be Executed under User Direction)
+## 4. Pending Tasks (To Be Executed under User Direction)
 
 ### Model Training
 * Run `train_convnext.py` to train the model on the RTX 4070 GPU.

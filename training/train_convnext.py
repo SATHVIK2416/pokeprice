@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-train_convnext.py — Train a ConvNeXt V2 Tiny classifier on the synthetic
+train_convnext.py — Train a ConvNeXt V2 Atto classifier on the synthetic
 Pokémon card dataset.
 
 Architecture:
-    ConvNeXt V2 Tiny (28M params) from the `timm` library.
-    - Input: 384×384 RGB
+    ConvNeXt V2 Atto (3.7M params) from the `timm` library.
+    - Input: 224×224 RGB
     - Head: Linear classifier with num_classes outputs
     - Loss: CrossEntropy with Label Smoothing (0.1)
 
@@ -57,8 +57,8 @@ DEFAULT_BACKGROUNDS_DIR = Path(__file__).resolve().parent / "backgrounds"
 OUTPUT_DIR = Path(__file__).resolve().parent / "checkpoints"
 LOG_DIR = Path(__file__).resolve().parent / "runs"
 
-MODEL_NAME = "convnextv2_tiny"
-IMAGE_SIZE = 384             # ConvNeXt V2 Tiny native size
+MODEL_NAME = "convnextv2_atto"
+IMAGE_SIZE = 224             # ConvNeXt V2 Atto native size
 BATCH_SIZE = 32
 NUM_EPOCHS = 40
 LEARNING_RATE = 3e-4
@@ -372,7 +372,7 @@ class CardDataset(Dataset):
 
 def build_model(num_classes: int, pretrained: bool = True) -> nn.Module:
     """
-    Build ConvNeXt V2 Tiny with a custom classification head.
+    Build ConvNeXt V2 Atto with a custom classification head.
 
     Args:
         num_classes: Number of Pokémon card classes.

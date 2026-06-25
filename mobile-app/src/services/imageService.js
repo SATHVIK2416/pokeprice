@@ -4,19 +4,22 @@ import { IMAGE_CONFIG } from '../utils/constants';
 
 /**
  * Preprocess an image before upload
- * - Resize to max dimensions while maintaining aspect ratio
+ * - Cap both dimensions to prevent memory exhaustion on high-res images.
+ *   expo-image-manipulator can consume 550MB+ RAM on raw high-res photos
+ *   (e.g. 6144×8192), causing lag or crashes. Resizing first to a sensible
+ *   max (1024×1024) shrinks 5MB+ images below 500KB before compression.
  * - Compress to JPEG format
  * @param {string} imageUri - URI of the original image
  * @returns {Promise<Object>} - Processed image info
  */
 export const preprocessImage = async (imageUri) => {
     try {
-        // Define resize action
+        // Define resize action — cap both dimensions
         const actions = [
             {
                 resize: {
                     width: IMAGE_CONFIG.MAX_WIDTH,
-                    // Height will be calculated automatically to maintain aspect ratio
+                    height: IMAGE_CONFIG.MAX_HEIGHT,
                 },
             },
         ];
