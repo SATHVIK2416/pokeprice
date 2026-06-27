@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useDispatch, useSelector } from 'react-redux';
-import { performLogin, clearAuthError, setGuestMode } from '../store/authSlice';
+import { performLogin, performGoogleSignIn, clearAuthError, setGuestMode } from '../store/authSlice';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const LoginScreen = ({ navigation }) => {
@@ -31,6 +31,13 @@ const LoginScreen = ({ navigation }) => {
         }
         const result = await dispatch(performLogin({ email: email.trim(), password }));
         if (performLogin.fulfilled.match(result)) {
+            navigation.replace('Home');
+        }
+    };
+
+    const handleGoogleSignIn = async () => {
+        const result = await dispatch(performGoogleSignIn());
+        if (performGoogleSignIn.fulfilled.match(result)) {
             navigation.replace('Home');
         }
     };
@@ -132,6 +139,21 @@ const LoginScreen = ({ navigation }) => {
                         ) : (
                             <Text style={styles.primaryButtonText}>Login</Text>
                         )}
+                    </TouchableOpacity>
+
+                    <View style={styles.dividerContainer}>
+                        <View style={styles.dividerLine} />
+                        <Text style={styles.dividerText}>OR</Text>
+                        <View style={styles.dividerLine} />
+                    </View>
+
+                    <TouchableOpacity 
+                        style={styles.googleButton}
+                        onPress={handleGoogleSignIn}
+                        disabled={isLoading}
+                    >
+                        <Ionicons name="logo-google" size={20} color="#DB4437" style={styles.googleIcon} />
+                        <Text style={styles.googleButtonText}>Sign in with Google</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity style={styles.secondaryButton} onPress={handleSkip}>
@@ -283,6 +305,42 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.sizes.md,
         fontWeight: '700',
         color: COLORS.primary,
+    },
+    dividerContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: SPACING.md,
+    },
+    dividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: COLORS.surfaceAlt,
+    },
+    dividerText: {
+        marginHorizontal: SPACING.sm,
+        color: COLORS.textTertiary,
+        fontSize: TYPOGRAPHY.sizes.sm,
+        fontWeight: '600',
+    },
+    googleButton: {
+        flexDirection: 'row',
+        backgroundColor: COLORS.surface,
+        borderRadius: BORDER_RADIUS.round,
+        paddingVertical: SPACING.md,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: SPACING.md,
+        borderWidth: 1,
+        borderColor: '#E0E0E0',
+        ...SHADOWS.sm,
+    },
+    googleIcon: {
+        marginRight: SPACING.sm,
+    },
+    googleButtonText: {
+        fontSize: TYPOGRAPHY.sizes.md,
+        fontWeight: '600',
+        color: COLORS.textPrimary,
     },
 });
 

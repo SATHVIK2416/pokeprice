@@ -9,6 +9,7 @@ import {
     ScrollView,
     ActivityIndicator,
     Alert,
+    Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
@@ -173,15 +174,25 @@ const ProfileScreen = ({ navigation }) => {
             >
                 {/* Avatar + User Info */}
                 <View style={styles.profileSection}>
-                    <View style={styles.avatarCircle}>
-                        <Text style={styles.avatarText}>{getInitials(user?.display_name || user?.username)}</Text>
-                    </View>
+                    {user?.avatar_url ? (
+                        <Image source={{ uri: user.avatar_url }} style={styles.avatarImage} />
+                    ) : (
+                        <View style={styles.avatarCircle}>
+                            <Text style={styles.avatarText}>{getInitials(user?.display_name || user?.username)}</Text>
+                        </View>
+                    )}
                     <Text style={styles.displayName}>{user?.display_name || user?.username}</Text>
                     <Text style={styles.username}>@{user?.username}</Text>
                     <Text style={styles.email}>{user?.email}</Text>
                     <Text style={styles.memberSince}>
                         Member since {formatDate(user?.created_at)}
                     </Text>
+                    {user?.google_id && (
+                        <View style={styles.googleBadge}>
+                            <Ionicons name="logo-google" size={12} color="#DB4437" />
+                            <Text style={styles.googleBadgeText}>Signed in with Google</Text>
+                        </View>
+                    )}
                 </View>
 
                 {/* Edit Profile Section */}
@@ -249,7 +260,7 @@ const ProfileScreen = ({ navigation }) => {
                     </View>
 
                     {/* Password Change (only in edit mode) */}
-                    {isEditing && (
+                    {isEditing && !user?.google_id && (
                         <>
                             <View style={styles.divider} />
                             <Text style={styles.passwordSectionTitle}>Change Password</Text>
@@ -402,6 +413,27 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.sizes.xxl,
         fontWeight: '700',
         color: COLORS.textInverse,
+    },
+    avatarImage: {
+        width: 96,
+        height: 96,
+        borderRadius: 48,
+        marginBottom: SPACING.md,
+    },
+    googleBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FCE8E6',
+        paddingHorizontal: SPACING.sm,
+        paddingVertical: 4,
+        borderRadius: BORDER_RADIUS.md,
+        marginTop: SPACING.sm,
+        gap: 4,
+    },
+    googleBadgeText: {
+        fontSize: TYPOGRAPHY.sizes.xs,
+        color: '#DB4437',
+        fontWeight: '600',
     },
     displayName: {
         fontSize: TYPOGRAPHY.sizes.xl,

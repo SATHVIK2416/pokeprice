@@ -7,6 +7,7 @@ import {
     fetchProfile,
     updateProfile,
     checkExistingSession,
+    googleSignIn,
 } from '../services/authService';
 
 // ─── Async Thunks ───
@@ -15,6 +16,17 @@ export const performLogin = createAsyncThunk(
     'auth/login',
     async ({ email, password }, { rejectWithValue }) => {
         const result = await loginUser(email, password);
+        if (!result.success) {
+            return rejectWithValue(result.error);
+        }
+        return result.data;
+    }
+);
+
+export const performGoogleSignIn = createAsyncThunk(
+    'auth/googleSignIn',
+    async (_, { rejectWithValue }) => {
+        const result = await googleSignIn();
         if (!result.success) {
             return rejectWithValue(result.error);
         }
@@ -138,6 +150,22 @@ const authSlice = createSlice({
             .addCase(performRegister.rejected, (state, action) => {
                 state.isLoading = false;
                 state.error = action.payload || 'Registration failed';
+            })
+
+            // --- Google Sign In ---
+            .addCase(performGoogleSignIn.pending, (state) => {
+                state.isLoading = true;
+                state.error = null;
+            })
+            .addCase(performGoogleSignIn.fulfilled, (state, action) => {
+                state.isLoading = false;
+                state.isAuthenticated = true;
+                state.isGuest = false;
+                state.user = action.payload.user;
+            })
+            .addCase(performGoogleSignIn.rejected, (state, action) => {
+                state.isLoading = false;
+                state.error = action.payload || 'Google sign in failed';
             })
 
             // --- Logout ---

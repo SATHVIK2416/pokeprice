@@ -12,7 +12,11 @@ export const API_ENDPOINTS = {
     PROFILE: '/auth/me',
     FORGOT_PASSWORD: '/auth/forgot-password',
     RESET_PASSWORD: '/auth/reset-password',
+    GOOGLE_AUTH: '/auth/google',
 };
+
+// Auth config
+export const GOOGLE_WEB_CLIENT_ID = '1083875997478-5e5qtee5ri9lruit7f0f6mkp9ji7n2hg.apps.googleusercontent.com';
 
 // Image Processing Settings
 export const IMAGE_CONFIG = {

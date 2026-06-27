@@ -62,11 +62,13 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:19006"
     """Base URL of the frontend for constructing password reset links."""
 
-    # ── App ─────────────────────────────────────────────────────
     APP_ENV: str = "development"
     APP_DEBUG: bool = False
     APP_TITLE: str = "PokéPrice API"
     APP_VERSION: str = "2.0.0"
+
+    # ── Auth Providers ──────────────────────────────────────────
+    GOOGLE_CLIENT_ID: str = "1083875997478-5e5qtee5ri9lruit7f0f6mkp9ji7n2hg.apps.googleusercontent.com"
 
     class Config:
         env_file = ".env"

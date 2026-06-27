@@ -1,6 +1,7 @@
 // Authentication API service
-import { API_BASE_URL, API_ENDPOINTS, TIMEOUTS } from '../utils/constants';
+import { API_BASE_URL, API_ENDPOINTS, TIMEOUTS, GOOGLE_WEB_CLIENT_ID } from '../utils/constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 const AUTH_STORAGE_KEYS = {
     ACCESS_TOKEN: '@pokeprice_access_token',
@@ -184,6 +185,59 @@ export const loginUser = async (email, password) => {
         return {
             success: false,
             error: error.message || 'Network error. Please check your connection.',
+        };
+    }
+};
+
+/**
+ * Sign in with Google.
+ * @returns {Promise<Object>} { success, data?, error? }
+ */
+export const googleSignIn = async () => {
+    try {
+        GoogleSignin.configure({
+            webClientId: GOOGLE_WEB_CLIENT_ID,
+            offlineAccess: false,
+        });
+
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+        const userInfo = await GoogleSignin.signIn();
+        
+        // Get the ID token. The structure of userInfo depends on the library version, 
+        // typically it's userInfo.idToken or userInfo.data.idToken
+        const idToken = userInfo.idToken || (userInfo.data && userInfo.data.idToken);
+        
+        if (!idToken) {
+             return { success: false, error: 'Google sign in failed: No ID token returned' };
+        }
+
+        const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.GOOGLE_AUTH}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id_token: idToken }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            // Check if there's an active Google session and sign out if auth failed on our backend
+            await GoogleSignin.signOut().catch(() => {});
+            return {
+                success: false,
+                error: data.detail || 'Google sign in failed on server',
+            };
+        }
+
+        // Store tokens and user data
+        await storeTokens(data.access_token, data.refresh_token);
+        await storeUserData(data.user);
+
+        return { success: true, data };
+    } catch (error) {
+        console.error('Google Sign-In Error:', error);
+        return {
+            success: false,
+            error: error.message || 'Google sign in failed',
         };
     }
 };

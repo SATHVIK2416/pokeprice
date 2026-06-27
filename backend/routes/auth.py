@@ -1,9 +1,12 @@
 """Authentication routes: register, login, logout, refresh, profile."""
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from google.oauth2 import id_token
+from google.auth.transport import requests
 
 from database import get_db
 from models.user import User
@@ -16,6 +19,7 @@ from schemas.auth import (
     MessageResponse,
     ForgotPasswordRequest,
     ResetPasswordRequest,
+    GoogleAuthRequest,
 )
 from utils.security import (
     hash_password,
@@ -122,6 +126,77 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
     access_token, _, _ = create_access_token(user.id, user.username)
     refresh_token, _, _ = create_refresh_token(user.id)
 
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user=UserResponse.model_validate(user),
+    )
+
+
+# ─────────────────────────────────────────────
+# POST /auth/google
+# ─────────────────────────────────────────────
+@router.post("/google", response_model=TokenResponse)
+async def google_auth(
+    auth_req: GoogleAuthRequest,
+    db: Session = Depends(get_db)
+) -> Any:
+    """Authenticate with Google ID token."""
+    try:
+        idinfo = id_token.verify_oauth2_token(
+            auth_req.id_token, requests.Request(), settings.GOOGLE_CLIENT_ID
+        )
+        email = idinfo['email']
+        google_id = idinfo['sub']
+        display_name = idinfo.get('name')
+        avatar_url = idinfo.get('picture')
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Google token"
+        )
+    
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        username = email.split('@')[0]
+        base_username = username
+        counter = 1
+        while db.query(User).filter(User.username == username).first():
+            username = f"{base_username}{counter}"
+            counter += 1
+            
+        user = User(
+            email=email,
+            username=username,
+            display_name=display_name or username,
+            avatar_url=avatar_url,
+            google_id=google_id,
+            is_active=True,
+            last_login=datetime.now(timezone.utc),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    else:
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Account is deactivated. Contact support.",
+            )
+        if not user.google_id:
+            user.google_id = google_id
+        if not user.display_name and display_name:
+            user.display_name = display_name
+        if not user.avatar_url and avatar_url:
+            user.avatar_url = avatar_url
+        user.last_login = datetime.now(timezone.utc)
+        db.commit()
+        
+    # Generate tokens
+    access_token, _, _ = create_access_token(user.id, user.username)
+    refresh_token, _, _ = create_refresh_token(user.id)
+    
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
