@@ -83,10 +83,27 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     """Schema for completing password reset."""
     token: str = Field(..., description="Password reset token")
-    new_password: str = Field(..., min_length=6, description="New password")
+    email: EmailStr = Field(..., description="Email associated with the reset token")
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @validator("new_password")
+    def validate_new_password(cls, v):
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("Password must contain at least one lowercase letter")
+        if not re.search(r"[0-9]", v):
+            raise ValueError("Password must contain at least one digit")
+        return v
+
 
 class GoogleAuthRequest(BaseModel):
     id_token: str
+
+
+class RefreshTokenRequest(BaseModel):
+    """Schema for token refresh requests."""
+    refresh_token: str
 
 
 class MessageResponse(BaseModel):

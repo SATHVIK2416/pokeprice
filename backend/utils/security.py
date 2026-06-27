@@ -74,12 +74,21 @@ def decode_token(token: str) -> dict:
     return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
 
 
+# ── Password Reset Tokens ──────────────────────────────────────────────
+
 def generate_reset_token() -> str:
-    """
-    Generate a 6-character alphanumeric uppercase token for password reset.
-    """
-    alphabet = string.ascii_uppercase + string.digits
-    return "".join(secrets.choice(alphabet) for _ in range(6))
+    """Generate a cryptographically secure 32-byte URL-safe reset token."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_reset_token(token: str) -> str:
+    """Hash a reset token with bcrypt before storing it in the database."""
+    return hash_password(token)
+
+
+def verify_reset_token(plain_token: str, hashed_token: str) -> bool:
+    """Verify a plaintext reset token against a stored bcrypt hash."""
+    return verify_password(plain_token, hashed_token)
 
 
 def get_reset_token_expiry() -> datetime:

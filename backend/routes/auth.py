@@ -2,7 +2,8 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from google.oauth2 import id_token
@@ -20,6 +21,7 @@ from schemas.auth import (
     ForgotPasswordRequest,
     ResetPasswordRequest,
     GoogleAuthRequest,
+    RefreshTokenRequest,
 )
 from utils.security import (
     hash_password,
@@ -28,10 +30,19 @@ from utils.security import (
     create_refresh_token,
     decode_token,
     generate_reset_token,
+    hash_reset_token,
+    verify_reset_token,
     get_reset_token_expiry,
 )
-from utils.token_blacklist import blacklist_token
+from utils.token_blacklist import blacklist_token, is_token_blacklisted
 from middleware.auth import get_current_user
+from middleware.rate_limiter import (
+    rate_limit_login,
+    rate_limit_register,
+    rate_limit_forgot_password,
+    rate_limit_reset_password,
+    rate_limit_refresh,
+)
 from config import get_settings
 from services.email_service import send_password_reset_email
 
@@ -39,29 +50,35 @@ import jwt as pyjwt
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 settings = get_settings()
+security_scheme = HTTPBearer()
 
 
 # ─────────────────────────────────────────────
 # POST /auth/register
 # ─────────────────────────────────────────────
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
+def register(
+    payload: UserRegisterRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    _rate: None = Depends(rate_limit_register),
+):
     """
     Register a new user. Returns access + refresh tokens on success.
     """
-    # Check for existing user
+    # Check for existing user — return generic error to prevent email enumeration
     existing_email = db.query(User).filter(User.email == payload.email).first()
     if existing_email:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists",
+            detail="Registration failed. Please check your information and try again.",
         )
 
     existing_username = db.query(User).filter(User.username == payload.username).first()
     if existing_username:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This username is already taken",
+            detail="Registration failed. Please check your information and try again.",
         )
 
     # Create user
@@ -81,7 +98,7 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Account could not be created. Please try again.",
+            detail="Registration failed. Please check your information and try again.",
         )
 
     # Generate tokens
@@ -100,13 +117,18 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
 # POST /auth/login
 # ─────────────────────────────────────────────
 @router.post("/login", response_model=TokenResponse)
-def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
+def login(
+    payload: UserLoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    _rate: None = Depends(rate_limit_login),
+):
     """
     Login with email + password. Returns access + refresh tokens.
     """
     user = db.query(User).filter(User.email == payload.email).first()
 
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user or not user.password_hash or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -210,16 +232,26 @@ async def google_auth(
 # ─────────────────────────────────────────────
 @router.post("/logout", response_model=MessageResponse)
 def logout(
+    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Logout by blacklisting the current access token.
-    The frontend should also discard the refresh token locally.
+    Logout by blacklisting the current access token's JTI.
+    The frontend should also discard tokens locally.
     """
-    # Note: The actual token JTI extraction happens in middleware.
-    # For simplicity, we just return success. The frontend clears tokens.
-    # For full server-side revocation, the middleware already checks the blacklist.
+    token = credentials.credentials
+    try:
+        payload = decode_token(token)
+        jti = payload.get("jti")
+        exp = payload.get("exp")
+        if jti and exp:
+            expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+            blacklist_token(db, jti, current_user.id, expires_at)
+    except pyjwt.InvalidTokenError:
+        # Token already invalid — nothing to blacklist, still log out locally
+        pass
+
     return MessageResponse(message="Successfully logged out")
 
 
@@ -227,13 +259,21 @@ def logout(
 # POST /auth/refresh
 # ─────────────────────────────────────────────
 @router.post("/refresh", response_model=TokenResponse)
-def refresh_token(refresh_token: str, db: Session = Depends(get_db)):
+def refresh_token(
+    payload: RefreshTokenRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    _rate: None = Depends(rate_limit_refresh),
+):
     """
     Exchange a valid refresh token for new access + refresh tokens.
-    The request body should include: { "refresh_token": "..." }
+    The old refresh token is revoked (blacklisted) as part of rotation.
     """
+    refresh_token_str = payload.refresh_token
+
+    # Decode the old refresh token
     try:
-        payload = decode_token(refresh_token)
+        old_payload = decode_token(refresh_token_str)
     except pyjwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -245,19 +285,34 @@ def refresh_token(refresh_token: str, db: Session = Depends(get_db)):
             detail="Invalid refresh token",
         )
 
-    if payload.get("type") != "refresh":
+    if old_payload.get("type") != "refresh":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token type",
         )
 
-    user_id = int(payload.get("sub"))
+    # Check if this refresh token has already been used (replay detection)
+    old_jti = old_payload.get("jti")
+    if old_jti and is_token_blacklisted(db, old_jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has been revoked. Please login again.",
+        )
+
+    user_id = int(old_payload.get("sub"))
     user = db.query(User).filter(User.id == user_id).first()
     if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or deactivated",
         )
+
+    # Blacklist the old refresh token (rotation)
+    if old_jti:
+        old_exp = old_payload.get("exp")
+        if old_exp:
+            expires_at = datetime.fromtimestamp(old_exp, tz=timezone.utc)
+            blacklist_token(db, old_jti, user.id, expires_at)
 
     # Issue new token pair
     new_access, _, _ = create_access_token(user.id, user.username)
@@ -300,7 +355,7 @@ def update_profile(
 
     # Password change
     if payload.new_password is not None:
-        if not verify_password(payload.current_password, current_user.password_hash):
+        if not current_user.password_hash or not verify_password(payload.current_password, current_user.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect",
@@ -334,7 +389,12 @@ def delete_account(
 # POST /auth/forgot-password
 # ─────────────────────────────────────────────
 @router.post("/forgot-password", response_model=MessageResponse)
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    _rate: None = Depends(rate_limit_forgot_password),
+):
     """
     Request a password reset email.
 
@@ -344,18 +404,13 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
     user = db.query(User).filter(User.email == payload.email).first()
 
     if user and user.is_active:
-        # Invalidate any previous reset token for this user
-        user.reset_token = None
-        user.reset_token_expires_at = None
-        db.flush()
-
-        # Generate and store a new reset token
+        # Generate a new reset token and hash it for secure storage
         token = generate_reset_token()
-        user.reset_token = token
+        user.reset_token = hash_reset_token(token)
         user.reset_token_expires_at = get_reset_token_expiry()
         db.commit()
 
-        # Send the reset email in the background (non-blocking)
+        # Send the plaintext token in the email (only time it's exposed)
         send_password_reset_email(
             to_email=user.email,
             display_name=user.display_name or user.username,
@@ -373,25 +428,30 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
 # POST /auth/reset-password
 # ─────────────────────────────────────────────
 @router.post("/reset-password", response_model=MessageResponse)
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    _rate: None = Depends(rate_limit_reset_password),
+):
     """
     Reset the password using a valid reset token.
 
-    The token must match, not be expired, and belong to an active user.
-    Tokens are single-use: they are cleared after a successful reset.
+    The user must provide their email and the plaintext token from the email.
+    The token is compared against the stored bcrypt hash and is single-use.
     """
-    from datetime import datetime as dt, timezone as tz  # noqa: F811 — local re-import
+    now = datetime.now(timezone.utc)
 
-    user = db.query(User).filter(User.reset_token == payload.token).first()
+    # Look up user by email first
+    user = db.query(User).filter(User.email == payload.email).first()
 
-    if not user or not user.is_active:
+    if not user or not user.is_active or not user.reset_token:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired reset token",
         )
 
     # Check expiry
-    now = dt.now(tz.utc)
     if user.reset_token_expires_at is None or user.reset_token_expires_at < now:
         # Clear the expired token
         user.reset_token = None
@@ -400,6 +460,13 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Reset token has expired. Please request a new one.",
+        )
+
+    # Verify the plaintext token against the stored hash
+    if not verify_reset_token(payload.token, user.reset_token):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token",
         )
 
     # Update password and clear the reset token (single-use)

@@ -11,6 +11,7 @@ import threading
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Optional
+from urllib.parse import urlencode
 
 from config import get_settings
 
@@ -103,16 +104,19 @@ def send_password_reset_email(to_email: str, display_name: str, reset_token: str
     """
     Build and send a password reset email with a reset link.
     The link points to the frontend which will call the reset-password endpoint.
+    Includes both the email and token so the app can look up the user.
     """
-    reset_url = f"{settings.FRONTEND_URL}/reset-password?token={reset_token}"
+    params = urlencode({"token": reset_token, "email": to_email})
+    reset_url = f"{settings.FRONTEND_URL}/reset-password?{params}"
 
     subject = "PokéPrice — Reset Your Password"
 
     text_body = (
         f"Hi {display_name},\n\n"
         "We received a request to reset your PokéPrice account password.\n\n"
+        "Please open the following link in the PokéPrice app to reset your password:\n\n"
+        f"{reset_url}\n\n"
         f"Your password reset token is:\n\n{reset_token}\n\n"
-        "Please copy and paste this token into the PokéPrice app to reset your password.\n"
         "This token expires in 1 hour.\n\n"
         "If you did not request a password reset, you can safely ignore this email.\n\n"
         "— The PokéPrice Team"
@@ -125,13 +129,21 @@ def send_password_reset_email(to_email: str, display_name: str, reset_token: str
     <h1 style="color: #e94560;">PokéPrice</h1>
     <p>Hi <strong>{display_name}</strong>,</p>
     <p>We received a request to reset your PokéPrice account password.</p>
-    <p>Your password reset token is:</p>
-    <div style="background-color: #f4f4f9; padding: 16px; border-radius: 8px; font-family: monospace; font-size: 18px; text-align: center; margin: 24px 0; letter-spacing: 1px; word-break: break-all;">
+    <p style="margin-bottom: 8px;">Tap the button below to reset your password in the PokéPrice app:</p>
+    <div style="text-align: center; margin: 24px 0;">
+        <a href="{reset_url}"
+           style="background-color: #e94560; color: #fff; text-decoration: none;
+                  padding: 12px 32px; border-radius: 8px; font-size: 16px;
+                  font-weight: 600; display: inline-block;">
+            Reset Password
+        </a>
+    </div>
+    <p style="color: #555; margin-top: 24px;">
+        Or copy and paste this token into the app:
+    </p>
+    <div style="background-color: #f4f4f9; padding: 16px; border-radius: 8px; font-family: monospace; font-size: 18px; text-align: center; margin: 16px 0; letter-spacing: 1px; word-break: break-all;">
         <strong>{reset_token}</strong>
     </div>
-    <p style="color: #555;">
-        Please copy and paste this token into the PokéPrice app to reset your password.
-    </p>
     <p style="color: #888; font-size: 13px;">
         This token expires in 1 hour. If you did not request a password reset,
         you can safely ignore this email.

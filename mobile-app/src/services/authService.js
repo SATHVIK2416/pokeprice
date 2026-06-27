@@ -1,20 +1,21 @@
 // Authentication API service
 import { API_BASE_URL, API_ENDPOINTS, TIMEOUTS, GOOGLE_WEB_CLIENT_ID } from '../utils/constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 const AUTH_STORAGE_KEYS = {
-    ACCESS_TOKEN: '@pokeprice_access_token',
-    REFRESH_TOKEN: '@pokeprice_refresh_token',
-    USER_DATA: '@pokeprice_user_data',
+    ACCESS_TOKEN: 'pokeprice_access_token',
+    REFRESH_TOKEN: 'pokeprice_refresh_token',
+    USER_DATA: 'pokeprice_user_data',
 };
 
-// ─── Token Storage Helpers ───
+// ─── Token Storage Helpers (SecureStore for tokens, AsyncStorage for user data) ───
 
 export const storeTokens = async (accessToken, refreshToken) => {
-    await AsyncStorage.multiSet([
-        [AUTH_STORAGE_KEYS.ACCESS_TOKEN, accessToken],
-        [AUTH_STORAGE_KEYS.REFRESH_TOKEN, refreshToken],
+    await Promise.all([
+        SecureStore.setItemAsync(AUTH_STORAGE_KEYS.ACCESS_TOKEN, accessToken),
+        SecureStore.setItemAsync(AUTH_STORAGE_KEYS.REFRESH_TOKEN, refreshToken),
     ]);
 };
 
@@ -23,11 +24,11 @@ export const storeUserData = async (user) => {
 };
 
 export const getAccessToken = async () => {
-    return await AsyncStorage.getItem(AUTH_STORAGE_KEYS.ACCESS_TOKEN);
+    return await SecureStore.getItemAsync(AUTH_STORAGE_KEYS.ACCESS_TOKEN);
 };
 
 export const getRefreshToken = async () => {
-    return await AsyncStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN);
+    return await SecureStore.getItemAsync(AUTH_STORAGE_KEYS.REFRESH_TOKEN);
 };
 
 export const getStoredUserData = async () => {
@@ -36,10 +37,10 @@ export const getStoredUserData = async () => {
 };
 
 export const clearAuthData = async () => {
-    await AsyncStorage.multiRemove([
-        AUTH_STORAGE_KEYS.ACCESS_TOKEN,
-        AUTH_STORAGE_KEYS.REFRESH_TOKEN,
-        AUTH_STORAGE_KEYS.USER_DATA,
+    await Promise.all([
+        SecureStore.deleteItemAsync(AUTH_STORAGE_KEYS.ACCESS_TOKEN),
+        SecureStore.deleteItemAsync(AUTH_STORAGE_KEYS.REFRESH_TOKEN),
+        AsyncStorage.removeItem(AUTH_STORAGE_KEYS.USER_DATA),
     ]);
 };
 
@@ -84,11 +85,13 @@ const attemptTokenRefresh = async () => {
         const refreshToken = await getRefreshToken();
         if (!refreshToken) return false;
 
+        // Send refresh token in request body, NOT as query parameter
         const response = await fetch(
-            `${API_BASE_URL}${API_ENDPOINTS.REFRESH}?refresh_token=${encodeURIComponent(refreshToken)}`,
+            `${API_BASE_URL}${API_ENDPOINTS.REFRESH}`,
             {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refresh_token: refreshToken }),
             }
         );
 
@@ -248,9 +251,16 @@ export const googleSignIn = async () => {
  */
 export const logoutUser = async () => {
     try {
-        await authFetch(`${API_BASE_URL}${API_ENDPOINTS.LOGOUT}`, {
-            method: 'POST',
-        });
+        const token = await getAccessToken();
+        if (token) {
+            await fetch(`${API_BASE_URL}${API_ENDPOINTS.LOGOUT}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+        }
     } catch (error) {
         console.warn('Logout API call failed (non-critical):', error);
     }
@@ -368,16 +378,17 @@ export const forgotPassword = async (email) => {
 
 /**
  * Reset password using the token received in email.
- * @param {string} token
+ * @param {string} token - the plaintext token from the reset email
+ * @param {string} email - the email address associated with the reset
  * @param {string} newPassword
  * @returns {Promise<Object>} { success, message?, error? }
  */
-export const resetPassword = async (token, newPassword) => {
+export const resetPassword = async (token, email, newPassword) => {
     try {
         const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.RESET_PASSWORD}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token, new_password: newPassword }),
+            body: JSON.stringify({ token, email, new_password: newPassword }),
         });
 
         const data = await response.json();

@@ -32,7 +32,7 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         setIsLoading(true);
         setError('');
 
-        const result = await resetPassword(token.trim(), newPassword);
+        const result = await resetPassword(token.trim(), email, newPassword);
 
         setIsLoading(false);
 
