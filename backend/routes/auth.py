@@ -1,4 +1,5 @@
 """Authentication routes: register, login, logout, refresh, profile."""
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -401,21 +402,44 @@ def forgot_password(
     Always returns the same success message regardless of whether the email
     exists — this prevents account enumeration attacks.
     """
+    logger = logging.getLogger("pokeprice.auth")
     user = db.query(User).filter(User.email == payload.email).first()
 
     if user and user.is_active:
-        # Generate a new reset token and hash it for secure storage
-        token = generate_reset_token()
-        user.reset_token = hash_reset_token(token)
-        user.reset_token_expires_at = get_reset_token_expiry()
-        db.commit()
+        try:
+            # Generate a new reset token and hash it for secure storage
+            token = generate_reset_token()
+            user.reset_token = hash_reset_token(token)
+            user.reset_token_expires_at = get_reset_token_expiry()
+            db.commit()
 
-        # Send the plaintext token in the email (only time it's exposed)
-        send_password_reset_email(
-            to_email=user.email,
-            display_name=user.display_name or user.username,
-            reset_token=token,
-        )
+            # Send the plaintext token in the email (only time it's exposed)
+            send_password_reset_email(
+                to_email=user.email,
+                display_name=user.display_name or user.username,
+                reset_token=token,
+            )
+        except IntegrityError:
+            db.rollback()
+            # Unique constraint conflict on reset_token hash — regenerate
+            logger.warning("Reset token hash collision for user %s, retrying", user.id)
+            try:
+                token = generate_reset_token()
+                user.reset_token = hash_reset_token(token)
+                user.reset_token_expires_at = get_reset_token_expiry()
+                db.commit()
+
+                send_password_reset_email(
+                    to_email=user.email,
+                    display_name=user.display_name or user.username,
+                    reset_token=token,
+                )
+            except Exception as retry_exc:
+                db.rollback()
+                logger.error("Failed to generate reset token on retry: %s", retry_exc)
+        except Exception as exc:
+            db.rollback()
+            logger.error("Failed to process password reset for user %s: %s", user.id, exc)
 
     # Always return success to prevent email enumeration
     return MessageResponse(

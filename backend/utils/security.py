@@ -77,8 +77,9 @@ def decode_token(token: str) -> dict:
 # ── Password Reset Tokens ──────────────────────────────────────────────
 
 def generate_reset_token() -> str:
-    """Generate a cryptographically secure 32-byte URL-safe reset token."""
-    return secrets.token_urlsafe(32)
+    """Generate a cryptographically secure 6-character uppercase alphanumeric reset token."""
+    alphabet = string.ascii_uppercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(6))
 
 
 def hash_reset_token(token: str) -> str:

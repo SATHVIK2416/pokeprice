@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     """Max scan requests per minute per IP (0 = unlimited)."""
 
     # ── Email ───────────────────────────────────────────────────
+    RESEND_API_KEY: str = ""
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 587
     SMTP_USERNAME: str = ""
@@ -55,7 +56,7 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = "noreply@pokeprice.app"
     SMTP_USE_TLS: bool = True
     EMAIL_BACKEND: str = "console"
-    """Email backend: 'smtp' for real delivery, 'console' for development logging."""
+    """Email backend: 'resend' for Resend API, 'smtp' for real delivery, 'console' for development logging."""
 
     # ── Password Reset ──────────────────────────────────────────
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60

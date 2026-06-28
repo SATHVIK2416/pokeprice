@@ -12,11 +12,28 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Optional
 from urllib.parse import urlencode
+import resend
 
 from config import get_settings
 
 logger = logging.getLogger("pokeprice.email")
 settings = get_settings()
+
+if settings.RESEND_API_KEY:
+    resend.api_key = settings.RESEND_API_KEY
+
+# ── Debug: Log resolved email config at startup ────────────────────
+logger.info(
+    "Email config → backend=%s | from=%s | resend_key=%s",
+    settings.EMAIL_BACKEND,
+    settings.SMTP_FROM_EMAIL,
+    ("set (" + settings.RESEND_API_KEY[:8] + "…)") if settings.RESEND_API_KEY else "NOT SET",
+)
+print(
+    f"[EMAIL DEBUG] backend={settings.EMAIL_BACKEND} | "
+    f"from={settings.SMTP_FROM_EMAIL} | "
+    f"resend_key={'SET' if settings.RESEND_API_KEY else 'NOT SET'}"
+)
 
 
 def _send_smtp(
@@ -79,6 +96,33 @@ def _send_console(
     )
 
 
+def _send_resend(
+    to_email: str,
+    subject: str,
+    html_body: str,
+    text_body: Optional[str] = None,
+) -> None:
+    """Send an email via Resend API."""
+    try:
+        params = {
+            "from": settings.SMTP_FROM_EMAIL,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+        }
+        if text_body:
+            params["text"] = text_body
+
+        print(f"[RESEND] Attempting to send email to {to_email} from {settings.SMTP_FROM_EMAIL}...")
+        res = resend.Emails.send(params)
+        logger.info("Email sent via Resend to %s: %s", to_email, res)
+        print(f"[RESEND] OK - Success! Response: {res}")
+    except Exception as exc:
+        logger.error("Failed to send email via Resend to %s: %s", to_email, exc, exc_info=True)
+        print(f"[RESEND] FAILED to send to {to_email}: {exc}")
+
+
+
 def send_email_background(
     to_email: str,
     subject: str,
@@ -87,7 +131,9 @@ def send_email_background(
 ) -> None:
     """Send an email in a background thread so the API response is not blocked."""
     backend = settings.EMAIL_BACKEND
-    if backend == "smtp":
+    if backend == "resend":
+        target = _send_resend
+    elif backend == "smtp":
         target = _send_smtp
     else:
         target = _send_console
@@ -102,22 +148,16 @@ def send_email_background(
 
 def send_password_reset_email(to_email: str, display_name: str, reset_token: str) -> None:
     """
-    Build and send a password reset email with a reset link.
-    The link points to the frontend which will call the reset-password endpoint.
-    Includes both the email and token so the app can look up the user.
+    Build and send a password reset email with a 6-character reset code.
     """
-    params = urlencode({"token": reset_token, "email": to_email})
-    reset_url = f"{settings.FRONTEND_URL}/reset-password?{params}"
-
     subject = "PokéPrice — Reset Your Password"
 
     text_body = (
         f"Hi {display_name},\n\n"
         "We received a request to reset your PokéPrice account password.\n\n"
-        "Please open the following link in the PokéPrice app to reset your password:\n\n"
-        f"{reset_url}\n\n"
-        f"Your password reset token is:\n\n{reset_token}\n\n"
-        "This token expires in 1 hour.\n\n"
+        f"Your password reset code is:\n\n{reset_token}\n\n"
+        "Please enter this code in the app to reset your password.\n"
+        "This code expires in 1 hour.\n\n"
         "If you did not request a password reset, you can safely ignore this email.\n\n"
         "— The PokéPrice Team"
     )
@@ -129,23 +169,12 @@ def send_password_reset_email(to_email: str, display_name: str, reset_token: str
     <h1 style="color: #e94560;">PokéPrice</h1>
     <p>Hi <strong>{display_name}</strong>,</p>
     <p>We received a request to reset your PokéPrice account password.</p>
-    <p style="margin-bottom: 8px;">Tap the button below to reset your password in the PokéPrice app:</p>
-    <div style="text-align: center; margin: 24px 0;">
-        <a href="{reset_url}"
-           style="background-color: #e94560; color: #fff; text-decoration: none;
-                  padding: 12px 32px; border-radius: 8px; font-size: 16px;
-                  font-weight: 600; display: inline-block;">
-            Reset Password
-        </a>
-    </div>
-    <p style="color: #555; margin-top: 24px;">
-        Or copy and paste this token into the app:
-    </p>
-    <div style="background-color: #f4f4f9; padding: 16px; border-radius: 8px; font-family: monospace; font-size: 18px; text-align: center; margin: 16px 0; letter-spacing: 1px; word-break: break-all;">
-        <strong>{reset_token}</strong>
+    <p style="margin-bottom: 8px;">Please use the following 6-character code in the PokéPrice app to reset your password:</p>
+    <div style="background-color: #f4f4f9; padding: 24px; border-radius: 8px; font-family: monospace; font-size: 32px; font-weight: bold; text-align: center; margin: 24px 0; letter-spacing: 6px; color: #e94560;">
+        {reset_token}
     </div>
     <p style="color: #888; font-size: 13px;">
-        This token expires in 1 hour. If you did not request a password reset,
+        This code expires in 1 hour. If you did not request a password reset,
         you can safely ignore this email.
     </p>
     <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">
