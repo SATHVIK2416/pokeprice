@@ -470,7 +470,8 @@ def reset_password(
     """
     Reset the password using a valid reset token.
     """
-    now = datetime.now(timezone.utc)
+    # SQLite returns naive datetimes (assumed UTC). Make 'now' naive UTC for comparison.
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     # Look up user by email first
     user = db.query(User).filter(User.email == payload.email).first()
