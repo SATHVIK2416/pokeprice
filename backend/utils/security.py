@@ -4,6 +4,8 @@ from typing import Optional
 import secrets
 import string
 import uuid
+import hmac
+import hashlib
 
 import bcrypt
 import jwt
@@ -83,13 +85,16 @@ def generate_reset_token() -> str:
 
 
 def hash_reset_token(token: str) -> str:
-    """Hash a reset token with bcrypt before storing it in the database."""
-    return hash_password(token)
+    """Hash a reset token with HMAC-SHA256 using the JWT_SECRET_KEY as salt."""
+    key = settings.JWT_SECRET_KEY.encode('utf-8')
+    message = token.encode('utf-8')
+    hashed = hmac.new(key, message, hashlib.sha256).hexdigest()
+    return hashed
 
 
 def verify_reset_token(plain_token: str, hashed_token: str) -> bool:
-    """Verify a plaintext reset token against a stored bcrypt hash."""
-    return verify_password(plain_token, hashed_token)
+    """Verify a plaintext reset token against a stored HMAC-SHA256 hash."""
+    return hmac.compare_digest(hash_reset_token(plain_token), hashed_token)
 
 
 def get_reset_token_expiry() -> datetime:

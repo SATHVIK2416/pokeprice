@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     View,
     Text,
@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { resetPassword } from '../services/authService';
+import { resetPassword, forgotPassword } from '../services/authService';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ResetPasswordScreen = ({ navigation, route }) => {
@@ -21,7 +21,33 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     const [newPassword, setNewPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
+    const [isResending, setIsResending] = useState(false);
     const [error, setError] = useState('');
+    const [cooldown, setCooldown] = useState(60);
+
+    useEffect(() => {
+        let timer;
+        if (cooldown > 0) {
+            timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
+        }
+        return () => clearTimeout(timer);
+    }, [cooldown]);
+
+    const handleResendCode = async () => {
+        if (!email) return;
+        setIsResending(true);
+        setError('');
+        
+        const result = await forgotPassword(email);
+        setIsResending(false);
+        
+        if (result.success) {
+            setCooldown(60);
+            Alert.alert('Code Sent', 'A new reset code has been sent to your email.');
+        } else {
+            setError(result.error || 'Failed to resend code.');
+        }
+    };
 
     const handleResetPassword = async () => {
         if (!token.trim() || !newPassword.trim()) {
@@ -96,10 +122,10 @@ const ResetPasswordScreen = ({ navigation, route }) => {
                                 placeholderTextColor={COLORS.textTertiary}
                                 value={token}
                                 onChangeText={(text) => {
-                                    setToken(text);
+                                    setToken(text.toUpperCase());
                                     if (error) setError('');
                                 }}
-                                autoCapitalize="none"
+                                autoCapitalize="characters"
                             />
                         </View>
                     </View>
@@ -146,6 +172,24 @@ const ResetPasswordScreen = ({ navigation, route }) => {
                             <ActivityIndicator color={COLORS.textInverse} />
                         ) : (
                             <Text style={styles.primaryButtonText}>Reset Password</Text>
+                        )}
+                    </TouchableOpacity>
+
+                    {/* Resend Code Button */}
+                    <TouchableOpacity
+                        style={styles.resendButton}
+                        onPress={handleResendCode}
+                        disabled={cooldown > 0 || isResending}
+                    >
+                        {isResending ? (
+                            <ActivityIndicator size="small" color={COLORS.primary} />
+                        ) : (
+                            <Text style={[
+                                styles.resendButtonText,
+                                cooldown > 0 && styles.resendButtonTextDisabled
+                            ]}>
+                                {cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
+                            </Text>
                         )}
                     </TouchableOpacity>
                 </View>
@@ -270,6 +314,19 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.sizes.md,
         fontWeight: '700',
         color: COLORS.textInverse,
+    },
+    resendButton: {
+        marginTop: SPACING.lg,
+        alignItems: 'center',
+        paddingVertical: SPACING.sm,
+    },
+    resendButtonText: {
+        color: COLORS.primary,
+        fontSize: TYPOGRAPHY.sizes.sm,
+        fontWeight: '600',
+    },
+    resendButtonTextDisabled: {
+        color: COLORS.textTertiary,
     },
 });
 

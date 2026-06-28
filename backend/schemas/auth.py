@@ -80,11 +80,21 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
+class ForgotPasswordResponse(BaseModel):
+    success: bool
+    email_registered: bool
+    message: str
+
+
 class ResetPasswordRequest(BaseModel):
     """Schema for completing password reset."""
     token: str = Field(..., description="Password reset token")
     email: EmailStr = Field(..., description="Email associated with the reset token")
     new_password: str = Field(..., min_length=8, max_length=128)
+
+    @validator("token")
+    def validate_token(cls, v):
+        return v.upper() if v else v
 
     @validator("new_password")
     def validate_new_password(cls, v):

@@ -34,6 +34,10 @@ const ForgotPasswordScreen = ({ navigation }) => {
         setIsLoading(false);
         
         if (result.success) {
+            if (result.email_registered === false) {
+                setError('No account found with this email. Please check for typos or register a new account.');
+                return;
+            }
             Alert.alert(
                 'Reset Token Sent',
                 result.message || 'If an account with that email exists, a password reset link has been sent.',

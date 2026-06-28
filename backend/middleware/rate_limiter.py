@@ -39,7 +39,7 @@ class _SlidingWindowLimiter:
 
 _login_limiter      = _SlidingWindowLimiter(max_requests=10, window_seconds=60)
 _register_limiter   = _SlidingWindowLimiter(max_requests=5,  window_seconds=60)
-_forgot_pw_limiter  = _SlidingWindowLimiter(max_requests=3,  window_seconds=60)
+_forgot_pw_limiter  = _SlidingWindowLimiter(max_requests=5,  window_seconds=300)
 _reset_pw_limiter   = _SlidingWindowLimiter(max_requests=5,  window_seconds=60)
 _refresh_limiter    = _SlidingWindowLimiter(max_requests=20, window_seconds=60)
 

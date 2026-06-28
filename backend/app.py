@@ -33,6 +33,7 @@ from routes import auth_router, scan_router
 
 # ── Import all ORM models so Base.metadata.create_all finds them ─────
 import models.user   # noqa: F401 — registers User, TokenBlacklist
+import models.password_reset  # noqa: F401 — registers PasswordReset
 import models.card   # noqa: F401 — registers Card, Price, ScanLog
 
 # ──────────────────────────────────────────────────────────────────────

@@ -12,6 +12,7 @@ from google.auth.transport import requests
 
 from database import get_db
 from models.user import User
+from models.password_reset import PasswordReset
 from schemas.auth import (
     UserRegisterRequest,
     UserLoginRequest,
@@ -20,6 +21,7 @@ from schemas.auth import (
     UserProfileUpdateRequest,
     MessageResponse,
     ForgotPasswordRequest,
+    ForgotPasswordResponse,
     ResetPasswordRequest,
     GoogleAuthRequest,
     RefreshTokenRequest,
@@ -389,7 +391,7 @@ def delete_account(
 # ─────────────────────────────────────────────
 # POST /auth/forgot-password
 # ─────────────────────────────────────────────
-@router.post("/forgot-password", response_model=MessageResponse)
+@router.post("/forgot-password", response_model=ForgotPasswordResponse)
 def forgot_password(
     payload: ForgotPasswordRequest,
     request: Request,
@@ -398,53 +400,60 @@ def forgot_password(
 ):
     """
     Request a password reset email.
-
-    Always returns the same success message regardless of whether the email
-    exists — this prevents account enumeration attacks.
     """
     logger = logging.getLogger("pokeprice.auth")
     user = db.query(User).filter(User.email == payload.email).first()
 
-    if user and user.is_active:
-        try:
-            # Generate a new reset token and hash it for secure storage
-            token = generate_reset_token()
-            user.reset_token = hash_reset_token(token)
-            user.reset_token_expires_at = get_reset_token_expiry()
-            db.commit()
+    if not user or not user.is_active:
+        return ForgotPasswordResponse(
+            success=True,
+            email_registered=False,
+            message="No account found with this email. Please check for typos or register a new account."
+        )
 
-            # Send the plaintext token in the email (only time it's exposed)
-            send_password_reset_email(
-                to_email=user.email,
-                display_name=user.display_name or user.username,
-                reset_token=token,
+    try:
+        # Generate a new reset token and hash it for secure storage
+        token = generate_reset_token()
+        token_hash = hash_reset_token(token)
+        expires_at = get_reset_token_expiry()
+
+        reset_record = PasswordReset(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+            attempts=0,
+            max_attempts=5
+        )
+        db.add(reset_record)
+        db.commit()
+
+        # Send the plaintext token in the email (only time it's exposed)
+        email_sent = send_password_reset_email(
+            to_email=user.email,
+            display_name=user.display_name or user.username,
+            reset_token=token,
+        )
+
+        if not email_sent:
+            return ForgotPasswordResponse(
+                success=False,
+                email_registered=True,
+                message="Failed to send the reset email. Please try again later."
             )
-        except IntegrityError:
-            db.rollback()
-            # Unique constraint conflict on reset_token hash — regenerate
-            logger.warning("Reset token hash collision for user %s, retrying", user.id)
-            try:
-                token = generate_reset_token()
-                user.reset_token = hash_reset_token(token)
-                user.reset_token_expires_at = get_reset_token_expiry()
-                db.commit()
 
-                send_password_reset_email(
-                    to_email=user.email,
-                    display_name=user.display_name or user.username,
-                    reset_token=token,
-                )
-            except Exception as retry_exc:
-                db.rollback()
-                logger.error("Failed to generate reset token on retry: %s", retry_exc)
-        except Exception as exc:
-            db.rollback()
-            logger.error("Failed to process password reset for user %s: %s", user.id, exc)
+    except Exception as exc:
+        db.rollback()
+        logger.error("Failed to process password reset for user %s: %s", user.id, exc)
+        return ForgotPasswordResponse(
+            success=False,
+            email_registered=True,
+            message="An error occurred while generating the reset token."
+        )
 
-    # Always return success to prevent email enumeration
-    return MessageResponse(
-        message="If an account with that email exists, "
-        "a password reset link has been sent."
+    return ForgotPasswordResponse(
+        success=True,
+        email_registered=True,
+        message="A reset code has been sent to your email."
     )
 
 
@@ -460,44 +469,65 @@ def reset_password(
 ):
     """
     Reset the password using a valid reset token.
-
-    The user must provide their email and the plaintext token from the email.
-    The token is compared against the stored bcrypt hash and is single-use.
     """
     now = datetime.now(timezone.utc)
 
     # Look up user by email first
     user = db.query(User).filter(User.email == payload.email).first()
 
-    if not user or not user.is_active or not user.reset_token:
+    if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired reset token",
+            detail="Invalid email or token.",
+        )
+
+    # Find the most recent un-used active token for the user
+    reset_record = db.query(PasswordReset).filter(
+        PasswordReset.user_id == user.id,
+        PasswordReset.used_at == None
+    ).order_by(PasswordReset.created_at.desc()).first()
+
+    if not reset_record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active password reset request found. Please request a new code.",
+        )
+
+    if reset_record.attempts >= reset_record.max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Too many failed attempts. Please request a new code.",
         )
 
     # Check expiry
-    if user.reset_token_expires_at is None or user.reset_token_expires_at < now:
-        # Clear the expired token
-        user.reset_token = None
-        user.reset_token_expires_at = None
-        db.commit()
+    if reset_record.expires_at < now:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Reset token has expired. Please request a new one.",
+            detail="Reset code has expired. Please request a new one.",
         )
 
     # Verify the plaintext token against the stored hash
-    if not verify_reset_token(payload.token, user.reset_token):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired reset token",
-        )
+    if not verify_reset_token(payload.token, reset_record.token_hash):
+        reset_record.attempts += 1
+        db.commit()
+        attempts_left = reset_record.max_attempts - reset_record.attempts
+        if attempts_left > 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid code. {attempts_left} attempts remaining.",
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Too many failed attempts. Please request a new code.",
+            )
 
-    # Update password and clear the reset token (single-use)
+    # Update password and mark the reset token as used
     user.password_hash = hash_password(payload.new_password)
-    user.reset_token = None
-    user.reset_token_expires_at = None
     user.updated_at = now
+    
+    reset_record.used_at = now
+    
     db.commit()
 
     return MessageResponse(

@@ -24,10 +24,10 @@ if settings.RESEND_API_KEY:
 
 # ── Debug: Log resolved email config at startup ────────────────────
 logger.info(
-    "Email config → backend=%s | from=%s | resend_key=%s",
+    "Email config -> backend=%s | from=%s | resend_key=%s",
     settings.EMAIL_BACKEND,
     settings.SMTP_FROM_EMAIL,
-    ("set (" + settings.RESEND_API_KEY[:8] + "…)") if settings.RESEND_API_KEY else "NOT SET",
+    ("set (" + settings.RESEND_API_KEY[:8] + "...)") if settings.RESEND_API_KEY else "NOT SET",
 )
 print(
     f"[EMAIL DEBUG] backend={settings.EMAIL_BACKEND} | "
@@ -41,7 +41,7 @@ def _send_smtp(
     subject: str,
     html_body: str,
     text_body: Optional[str] = None,
-) -> None:
+) -> bool:
     """Send an email via SMTP. Runs synchronously (intended for background thread)."""
     message = MIMEMultipart("alternative")
     message["Subject"] = subject
@@ -65,8 +65,10 @@ def _send_smtp(
         server.sendmail(settings.SMTP_FROM_EMAIL, to_email, message.as_string())
         server.quit()
         logger.info("Password reset email sent to %s", to_email)
+        return True
     except Exception as exc:
         logger.error("Failed to send email to %s: %s", to_email, exc)
+        return False
 
 
 def _send_console(
@@ -74,7 +76,7 @@ def _send_console(
     subject: str,
     html_body: str,
     text_body: Optional[str] = None,
-) -> None:
+) -> bool:
     """Log the email to stdout (development backend)."""
     separator = "=" * 72
     logger.info(
@@ -94,6 +96,7 @@ def _send_console(
         text_body or html_body,
         separator,
     )
+    return True
 
 
 def _send_resend(
@@ -101,7 +104,7 @@ def _send_resend(
     subject: str,
     html_body: str,
     text_body: Optional[str] = None,
-) -> None:
+) -> bool:
     """Send an email via Resend API."""
     try:
         params = {
@@ -117,9 +120,11 @@ def _send_resend(
         res = resend.Emails.send(params)
         logger.info("Email sent via Resend to %s: %s", to_email, res)
         print(f"[RESEND] OK - Success! Response: {res}")
+        return True
     except Exception as exc:
         logger.error("Failed to send email via Resend to %s: %s", to_email, exc, exc_info=True)
         print(f"[RESEND] FAILED to send to {to_email}: {exc}")
+        return False
 
 
 
@@ -132,21 +137,51 @@ def send_email_background(
     """Send an email in a background thread so the API response is not blocked."""
     backend = settings.EMAIL_BACKEND
     if backend == "resend":
-        target = _send_resend
+        send_fn = _send_resend
     elif backend == "smtp":
-        target = _send_smtp
+        send_fn = _send_smtp
     else:
-        target = _send_console
+        send_fn = _send_console
+
+    def _safe_send():
+        try:
+            send_fn(to_email, subject, html_body, text_body)
+        except Exception as exc:
+            logger.error(
+                "Unhandled error in email background thread (to=%s): %s",
+                to_email, exc, exc_info=True,
+            )
 
     thread = threading.Thread(
-        target=target,
-        args=(to_email, subject, html_body, text_body),
+        target=_safe_send,
         daemon=True,
     )
     thread.start()
 
 
-def send_password_reset_email(to_email: str, display_name: str, reset_token: str) -> None:
+def send_email_sync(
+    to_email: str,
+    subject: str,
+    html_body: str,
+    text_body: Optional[str] = None,
+) -> bool:
+    """Send an email synchronously and return success status."""
+    backend = settings.EMAIL_BACKEND
+    if backend == "resend":
+        send_fn = _send_resend
+    elif backend == "smtp":
+        send_fn = _send_smtp
+    else:
+        send_fn = _send_console
+
+    try:
+        return send_fn(to_email, subject, html_body, text_body)
+    except Exception as exc:
+        logger.error("Unhandled error in email sync thread (to=%s): %s", to_email, exc, exc_info=True)
+        return False
+
+
+def send_password_reset_email(to_email: str, display_name: str, reset_token: str) -> bool:
     """
     Build and send a password reset email with a 6-character reset code.
     """
@@ -182,4 +217,4 @@ def send_password_reset_email(to_email: str, display_name: str, reset_token: str
 </body>
 </html>"""
 
-    send_email_background(to_email, subject, html_body, text_body)
+    return send_email_sync(to_email, subject, html_body, text_body)

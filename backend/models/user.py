@@ -21,8 +21,6 @@ class User(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     is_active = Column(Boolean, default=True)
     last_login = Column(DateTime(timezone=True), nullable=True)
-    reset_token = Column(String(255), nullable=True)
-    reset_token_expires_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class TokenBlacklist(Base):

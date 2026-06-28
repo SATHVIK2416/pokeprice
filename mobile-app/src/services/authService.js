@@ -367,7 +367,11 @@ export const forgotPassword = async (email) => {
             };
         }
 
-        return { success: true, message: data.message };
+        return { 
+            success: data.success ?? true, 
+            email_registered: data.email_registered, 
+            message: data.message 
+        };
     } catch (error) {
         return {
             success: false,
