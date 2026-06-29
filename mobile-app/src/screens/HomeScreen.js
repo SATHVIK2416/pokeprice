@@ -1,5 +1,5 @@
 // Home Screen - Landing page with navigation options
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
     View,
     Text,
@@ -8,8 +8,10 @@ import {
     FlatList,
     Dimensions,
     Image,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { loadHistory } from '../store/historySlice';
@@ -22,6 +24,8 @@ const HomeScreen = ({ navigation }) => {
     const dispatch = useDispatch();
     const { items: historyItems, isLoading } = useSelector((state) => state.history);
     const { user, isAuthenticated, isGuest } = useSelector((state) => state.auth);
+
+    const scanScaleAnim = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
         dispatch(loadHistory());
@@ -49,6 +53,22 @@ const HomeScreen = ({ navigation }) => {
         }
     };
 
+    const handleScanPressIn = () => {
+        Animated.spring(scanScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleScanPressOut = () => {
+        Animated.spring(scanScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
+
     return (
         <SafeAreaView style={styles.container}>
             {/* Header */}
@@ -74,17 +94,27 @@ const HomeScreen = ({ navigation }) => {
             {/* Main action button */}
             <View style={styles.mainActionContainer}>
                 <TouchableOpacity
-                    style={styles.scanButton}
                     onPress={handleStartScan}
-                    activeOpacity={0.9}
+                    onPressIn={handleScanPressIn}
+                    onPressOut={handleScanPressOut}
+                    activeOpacity={0.95}
                 >
-                    <View style={styles.scanButtonInner}>
-                        <Ionicons name="camera" size={48} color={COLORS.textInverse} />
-                        <Text style={styles.scanButtonText}>Start Scanning</Text>
-                        <Text style={styles.scanButtonSubtext}>
-                            Capture or upload a Pokémon card
-                        </Text>
-                    </View>
+                    <Animated.View style={{ transform: [{ scale: scanScaleAnim }] }}>
+                        <LinearGradient
+                            colors={[COLORS.primary, COLORS.accent]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={styles.scanButton}
+                        >
+                            <View style={styles.scanButtonInner}>
+                                <Ionicons name="camera" size={48} color={COLORS.textInverse} />
+                                <Text style={styles.scanButtonText}>Start Scanning</Text>
+                                <Text style={styles.scanButtonSubtext}>
+                                    Capture or upload a Pokémon card
+                                </Text>
+                            </View>
+                        </LinearGradient>
+                    </Animated.View>
                 </TouchableOpacity>
             </View>
 

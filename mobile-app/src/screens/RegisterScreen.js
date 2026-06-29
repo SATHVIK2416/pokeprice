@@ -1,9 +1,8 @@
 // Register Screen - New account creation
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     View,
     Text,
-    TextInput,
     StyleSheet,
     TouchableOpacity,
     KeyboardAvoidingView,
@@ -12,11 +11,14 @@ import {
     ActivityIndicator,
     Alert,
     Image,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useDispatch, useSelector } from 'react-redux';
 import { performRegister, performGoogleSignIn, clearAuthError } from '../store/authSlice';
+import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const RegisterScreen = ({ navigation }) => {
@@ -28,14 +30,47 @@ const RegisterScreen = ({ navigation }) => {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [displayName, setDisplayName] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
-    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [fieldErrors, setFieldErrors] = useState({});
+
+    const registerScaleAnim = useRef(new Animated.Value(1)).current;
+    const googleScaleAnim = useRef(new Animated.Value(1)).current;
 
     // Clear errors when screen is focused
     useEffect(() => {
         return () => dispatch(clearAuthError());
     }, [dispatch]);
+
+    const handleRegisterPressIn = () => {
+        Animated.spring(registerScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleRegisterPressOut = () => {
+        Animated.spring(registerScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleGooglePressIn = () => {
+        Animated.spring(googleScaleAnim, {
+            toValue: 0.96,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleGooglePressOut = () => {
+        Animated.spring(googleScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
 
     const validateFields = () => {
         const errors = {};
@@ -129,12 +164,18 @@ const RegisterScreen = ({ navigation }) => {
                     {/* Form */}
                     <View style={styles.formContainer}>
                         <TouchableOpacity 
-                            style={styles.googleButton}
                             onPress={handleGoogleSignIn}
+                            onPressIn={handleGooglePressIn}
+                            onPressOut={handleGooglePressOut}
                             disabled={isLoading}
+                            activeOpacity={0.9}
                         >
-                            <Ionicons name="logo-google" size={20} color="#DB4437" style={styles.googleIcon} />
-                            <Text style={styles.googleButtonText}>Sign up with Google</Text>
+                            <Animated.View style={{ transform: [{ scale: googleScaleAnim }] }}>
+                                <View style={styles.googleButton}>
+                                    <Ionicons name="logo-google" size={20} color="#DB4437" style={styles.googleIcon} />
+                                    <Text style={styles.googleButtonText}>Sign up with Google</Text>
+                                </View>
+                            </Animated.View>
                         </TouchableOpacity>
 
                         <View style={styles.dividerContainer}>
@@ -144,132 +185,81 @@ const RegisterScreen = ({ navigation }) => {
                         </View>
 
                         {/* Username */}
-                        <View style={styles.inputGroup}>
-                            <Text style={styles.label}>Username</Text>
-                            <View style={[styles.inputWrapper, fieldErrors.username && styles.inputError]}>
-                                <Ionicons name="person-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="Choose a username"
-                                    placeholderTextColor={COLORS.textTertiary}
-                                    value={username}
-                                    onChangeText={(text) => { setUsername(text); setFieldErrors(prev => ({ ...prev, username: null })); }}
-                                    autoCapitalize="none"
-                                    maxLength={50}
-                                />
-                            </View>
-                            {fieldErrors.username && (
-                                <Text style={styles.fieldError}>{fieldErrors.username}</Text>
-                            )}
-                        </View>
+                        <AnimatedInput
+                            label="Username"
+                            icon="person-outline"
+                            placeholder="Choose a username"
+                            value={username}
+                            onChangeText={(text) => { setUsername(text); setFieldErrors(prev => ({ ...prev, username: null })); }}
+                            error={fieldErrors.username}
+                            maxLength={50}
+                        />
 
                         {/* Email */}
-                        <View style={styles.inputGroup}>
-                            <Text style={styles.label}>Email</Text>
-                            <View style={[styles.inputWrapper, fieldErrors.email && styles.inputError]}>
-                                <Ionicons name="mail-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="Enter your email"
-                                    placeholderTextColor={COLORS.textTertiary}
-                                    value={email}
-                                    onChangeText={(text) => { setEmail(text); setFieldErrors(prev => ({ ...prev, email: null })); }}
-                                    keyboardType="email-address"
-                                    autoCapitalize="none"
-                                />
-                            </View>
-                            {fieldErrors.email && (
-                                <Text style={styles.fieldError}>{fieldErrors.email}</Text>
-                            )}
-                        </View>
+                        <AnimatedInput
+                            label="Email"
+                            icon="mail-outline"
+                            placeholder="Enter your email"
+                            value={email}
+                            onChangeText={(text) => { setEmail(text); setFieldErrors(prev => ({ ...prev, email: null })); }}
+                            keyboardType="email-address"
+                            error={fieldErrors.email}
+                        />
 
                         {/* Display Name (optional) */}
-                        <View style={styles.inputGroup}>
-                            <Text style={styles.label}>Display Name <Text style={styles.optional}>(optional)</Text></Text>
-                            <View style={styles.inputWrapper}>
-                                <Ionicons name="text-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="How should we call you?"
-                                    placeholderTextColor={COLORS.textTertiary}
-                                    value={displayName}
-                                    onChangeText={setDisplayName}
-                                    maxLength={100}
-                                />
-                            </View>
-                        </View>
+                        <AnimatedInput
+                            label="Display Name (optional)"
+                            icon="text-outline"
+                            placeholder="How should we call you?"
+                            value={displayName}
+                            onChangeText={setDisplayName}
+                            maxLength={100}
+                        />
 
                         {/* Password */}
-                        <View style={styles.inputGroup}>
-                            <Text style={styles.label}>Password</Text>
-                            <View style={[styles.inputWrapper, fieldErrors.password && styles.inputError]}>
-                                <Ionicons name="lock-closed-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="Create a password"
-                                    placeholderTextColor={COLORS.textTertiary}
-                                    value={password}
-                                    onChangeText={(text) => { setPassword(text); setFieldErrors(prev => ({ ...prev, password: null })); }}
-                                    secureTextEntry={!showPassword}
-                                />
-                                <TouchableOpacity
-                                    onPress={() => setShowPassword(!showPassword)}
-                                    style={styles.eyeIcon}
-                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                >
-                                    <Ionicons
-                                        name={showPassword ? "eye-off-outline" : "eye-outline"}
-                                        size={20}
-                                        color={COLORS.textSecondary}
-                                    />
-                                </TouchableOpacity>
-                            </View>
-                            {fieldErrors.password && (
-                                <Text style={styles.fieldError}>{fieldErrors.password}</Text>
-                            )}
-                        </View>
+                        <AnimatedInput
+                            label="Password"
+                            icon="lock-closed-outline"
+                            placeholder="Create a password"
+                            value={password}
+                            onChangeText={(text) => { setPassword(text); setFieldErrors(prev => ({ ...prev, password: null })); }}
+                            isPassword={true}
+                            error={fieldErrors.password}
+                        />
 
                         {/* Confirm Password */}
-                        <View style={styles.inputGroup}>
-                            <Text style={styles.label}>Confirm Password</Text>
-                            <View style={[styles.inputWrapper, fieldErrors.confirmPassword && styles.inputError]}>
-                                <Ionicons name="lock-closed-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="Confirm your password"
-                                    placeholderTextColor={COLORS.textTertiary}
-                                    value={confirmPassword}
-                                    onChangeText={(text) => { setConfirmPassword(text); setFieldErrors(prev => ({ ...prev, confirmPassword: null })); }}
-                                    secureTextEntry={!showConfirmPassword}
-                                />
-                                <TouchableOpacity
-                                    onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-                                    style={styles.eyeIcon}
-                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                >
-                                    <Ionicons
-                                        name={showConfirmPassword ? "eye-off-outline" : "eye-outline"}
-                                        size={20}
-                                        color={COLORS.textSecondary}
-                                    />
-                                </TouchableOpacity>
-                            </View>
-                            {fieldErrors.confirmPassword && (
-                                <Text style={styles.fieldError}>{fieldErrors.confirmPassword}</Text>
-                            )}
-                        </View>
+                        <AnimatedInput
+                            label="Confirm Password"
+                            icon="lock-closed-outline"
+                            placeholder="Confirm your password"
+                            value={confirmPassword}
+                            onChangeText={(text) => { setConfirmPassword(text); setFieldErrors(prev => ({ ...prev, confirmPassword: null })); }}
+                            isPassword={true}
+                            error={fieldErrors.confirmPassword}
+                        />
 
                         {/* Register Button */}
                         <TouchableOpacity
-                            style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
                             onPress={handleRegister}
+                            onPressIn={handleRegisterPressIn}
+                            onPressOut={handleRegisterPressOut}
                             disabled={isLoading}
+                            activeOpacity={0.9}
                         >
-                            {isLoading ? (
-                                <ActivityIndicator color={COLORS.textInverse} />
-                            ) : (
-                                <Text style={styles.primaryButtonText}>Create Account</Text>
-                            )}
+                            <Animated.View style={{ transform: [{ scale: registerScaleAnim }] }}>
+                                <LinearGradient
+                                    colors={[COLORS.primary, COLORS.accent]}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 0 }}
+                                    style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
+                                >
+                                    {isLoading ? (
+                                        <ActivityIndicator color={COLORS.textInverse} />
+                                    ) : (
+                                        <Text style={styles.primaryButtonText}>Create Account</Text>
+                                    )}
+                                </LinearGradient>
+                            </Animated.View>
                         </TouchableOpacity>
 
                         {/* Login Link */}

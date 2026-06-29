@@ -1,11 +1,11 @@
-// History item component for displaying scan history entries
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
     View,
     Text,
     Image,
     TouchableOpacity,
     StyleSheet,
+    Animated,
 } from 'react-native';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
@@ -13,6 +13,43 @@ const HistoryItem = ({ item, onPress }) => {
     if (!item) return null;
 
     const { cardName, variant, price, currency, imageUrl, timestamp } = item;
+
+    // Slide/fade animation on mount
+    const fadeAnim = useRef(new Animated.Value(0)).current;
+    const slideAnim = useRef(new Animated.Value(15)).current;
+    const scaleAnim = useRef(new Animated.Value(1)).current;
+
+    useEffect(() => {
+        Animated.parallel([
+            Animated.timing(fadeAnim, {
+                toValue: 1,
+                duration: 350,
+                useNativeDriver: true,
+            }),
+            Animated.spring(slideAnim, {
+                toValue: 0,
+                friction: 6,
+                tension: 40,
+                useNativeDriver: true,
+            }),
+        ]).start();
+    }, []);
+
+    const handlePressIn = () => {
+        Animated.spring(scaleAnim, {
+            toValue: 0.96,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handlePressOut = () => {
+        Animated.spring(scaleAnim, {
+            toValue: 1,
+            friction: 5,
+            tension: 50,
+            useNativeDriver: true,
+        }).start();
+    };
 
     // Format price
     const formattedPrice = new Intl.NumberFormat('en-US', {
@@ -39,10 +76,23 @@ const HistoryItem = ({ item, onPress }) => {
 
     return (
         <TouchableOpacity
-            style={styles.container}
             onPress={onPress}
-            activeOpacity={0.7}
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
+            activeOpacity={0.9}
         >
+            <Animated.View
+                style={[
+                    styles.container,
+                    {
+                        opacity: fadeAnim,
+                        transform: [
+                            { translateY: slideAnim },
+                            { scale: scaleAnim },
+                        ],
+                    },
+                ]}
+            >
             {/* Thumbnail */}
             <View style={styles.thumbnailContainer}>
                 {imageUrl ? (
@@ -75,6 +125,7 @@ const HistoryItem = ({ item, onPress }) => {
             <View style={styles.priceContainer}>
                 <Text style={styles.price}>{formattedPrice}</Text>
             </View>
+            </Animated.View>
         </TouchableOpacity>
     );
 };

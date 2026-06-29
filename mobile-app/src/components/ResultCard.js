@@ -1,4 +1,3 @@
-// Result card component for displaying scan results
 import React from 'react';
 import {
     View,
@@ -6,6 +5,7 @@ import {
     Image,
     StyleSheet,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ResultCard = ({ result, style }) => {
@@ -55,9 +55,14 @@ const ResultCard = ({ result, style }) => {
 
                 {/* Variant badge */}
                 {variant && (
-                    <View style={styles.variantBadge}>
+                    <LinearGradient
+                        colors={[COLORS.primary, COLORS.accent]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.variantBadge}
+                    >
                         <Text style={styles.variantText}>{variant}</Text>
-                    </View>
+                    </LinearGradient>
                 )}
 
                 {/* Price */}
@@ -133,16 +138,16 @@ const styles = StyleSheet.create({
     },
     variantBadge: {
         alignSelf: 'flex-start',
-        backgroundColor: COLORS.primary + '20', // 20% opacity
         paddingHorizontal: SPACING.md,
-        paddingVertical: SPACING.xs,
+        paddingVertical: 6,
         borderRadius: BORDER_RADIUS.round,
         marginBottom: SPACING.md,
+        ...SHADOWS.sm,
     },
     variantText: {
         fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.primary,
+        fontWeight: '700',
+        color: COLORS.textInverse,
     },
     priceContainer: {
         marginTop: SPACING.sm,

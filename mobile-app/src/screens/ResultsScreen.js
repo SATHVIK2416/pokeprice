@@ -1,5 +1,5 @@
 // Results Screen - Displays scan results with card info and pricing
-import React from 'react';
+import React, { useRef } from 'react';
 import {
     View,
     Text,
@@ -7,10 +7,12 @@ import {
     TouchableOpacity,
     ScrollView,
     Share,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { resetScan } from '../store/scanSlice';
 import { addScanToHistory } from '../store/historySlice';
 import { ResultCard } from '../components';
@@ -19,6 +21,41 @@ import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/co
 const ResultsScreen = ({ navigation, route }) => {
     const dispatch = useDispatch();
     const scanResult = route.params?.scanResult;
+
+    const scanScaleAnim = useRef(new Animated.Value(1)).current;
+    const homeScaleAnim = useRef(new Animated.Value(1)).current;
+
+    const handleScanPressIn = () => {
+        Animated.spring(scanScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleScanPressOut = () => {
+        Animated.spring(scanScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleHomePressIn = () => {
+        Animated.spring(homeScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleHomePressOut = () => {
+        Animated.spring(homeScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
 
     const handleScanAnother = () => {
         dispatch(resetScan());
@@ -60,7 +97,7 @@ Scanned with PokéPrice`;
         return (
             <SafeAreaView style={styles.container}>
                 <View style={styles.errorContainer}>
-                    <Ionicons name="alert-circle-outline" size={64} color={COLORS.textTertiary} />
+                    <Ionicons name="alert-circle-outline" size={64} color={COLORS.textSecondary} />
                     <Text style={styles.errorText}>No scan result available</Text>
                     <TouchableOpacity style={styles.primaryButton} onPress={handleGoHome}>
                         <Text style={styles.primaryButtonText}>Go to Home</Text>
@@ -106,18 +143,35 @@ Scanned with PokéPrice`;
             {/* Footer actions */}
             <View style={styles.footer}>
                 <TouchableOpacity
-                    style={styles.secondaryButton}
                     onPress={handleGoHome}
+                    onPressIn={handleHomePressIn}
+                    onPressOut={handleHomePressOut}
+                    activeOpacity={0.8}
                 >
-                    <Text style={styles.secondaryButtonText}>Home</Text>
+                    <Animated.View style={{ transform: [{ scale: homeScaleAnim }] }}>
+                        <View style={styles.secondaryButton}>
+                            <Text style={styles.secondaryButtonText}>Home</Text>
+                        </View>
+                    </Animated.View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                    style={styles.primaryButton}
                     onPress={handleScanAnother}
+                    onPressIn={handleScanPressIn}
+                    onPressOut={handleScanPressOut}
+                    activeOpacity={0.9}
                 >
-                    <Ionicons name="camera" size={20} color={COLORS.textInverse} />
-                    <Text style={styles.primaryButtonText}>Scan Another</Text>
+                    <Animated.View style={{ transform: [{ scale: scanScaleAnim }] }}>
+                        <LinearGradient
+                            colors={[COLORS.primary, COLORS.accent]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={styles.primaryButton}
+                        >
+                            <Ionicons name="camera" size={20} color={COLORS.textInverse} />
+                            <Text style={styles.primaryButtonText}>Scan Another</Text>
+                        </LinearGradient>
+                    </Animated.View>
                 </TouchableOpacity>
             </View>
         </SafeAreaView>

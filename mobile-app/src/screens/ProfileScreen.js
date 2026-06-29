@@ -1,5 +1,5 @@
 // Profile Screen - User profile management
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
     View,
     Text,
@@ -10,11 +10,14 @@ import {
     ActivityIndicator,
     Alert,
     Image,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { performLogout, editProfile } from '../store/authSlice';
+import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ProfileScreen = ({ navigation }) => {
@@ -29,6 +32,24 @@ const ProfileScreen = ({ navigation }) => {
     const [showNewPassword, setShowNewPassword] = useState(false);
     const [localError, setLocalError] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+
+    const saveScaleAnim = useRef(new Animated.Value(1)).current;
+
+    const handleSavePressIn = () => {
+        Animated.spring(saveScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleSavePressOut = () => {
+        Animated.spring(saveScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
 
     const getInitials = (name) => {
         if (!name) return '?';
@@ -216,48 +237,32 @@ const ProfileScreen = ({ navigation }) => {
                     )}
 
                     {/* Display Name */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Display Name</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="text-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={[styles.input, !isEditing && styles.inputDisabled]}
-                                placeholder="Your display name"
-                                placeholderTextColor={COLORS.textTertiary}
-                                value={displayName}
-                                onChangeText={setDisplayName}
-                                editable={isEditing}
-                                maxLength={100}
-                            />
-                        </View>
-                    </View>
+                    <AnimatedInput
+                        label="Display Name"
+                        icon="text-outline"
+                        placeholder="Your display name"
+                        value={displayName}
+                        onChangeText={setDisplayName}
+                        editable={isEditing}
+                        maxLength={100}
+                    />
 
                     {/* Username (read-only) */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Username</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="at-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={[styles.input, styles.inputDisabled]}
-                                value={`@${user?.username}`}
-                                editable={false}
-                            />
-                        </View>
-                    </View>
+                    <AnimatedInput
+                        label="Username"
+                        icon="at-outline"
+                        value={`@${user?.username}`}
+                        editable={false}
+                    />
 
                     {/* Email (read-only) */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Email</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="mail-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={[styles.input, styles.inputDisabled]}
-                                value={user?.email}
-                                editable={false}
-                                keyboardType="email-address"
-                            />
-                        </View>
-                    </View>
+                    <AnimatedInput
+                        label="Email"
+                        icon="mail-outline"
+                        value={user?.email}
+                        editable={false}
+                        keyboardType="email-address"
+                    />
 
                     {/* Password Change (only in edit mode) */}
                     {isEditing && !user?.google_id && (
@@ -265,57 +270,23 @@ const ProfileScreen = ({ navigation }) => {
                             <View style={styles.divider} />
                             <Text style={styles.passwordSectionTitle}>Change Password</Text>
 
-                            <View style={styles.inputGroup}>
-                                <Text style={styles.label}>Current Password</Text>
-                                <View style={styles.inputWrapper}>
-                                    <Ionicons name="lock-closed-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                                    <TextInput
-                                        style={styles.input}
-                                        placeholder="Enter current password"
-                                        placeholderTextColor={COLORS.textTertiary}
-                                        value={currentPassword}
-                                        onChangeText={setCurrentPassword}
-                                        secureTextEntry={!showCurrentPassword}
-                                    />
-                                    <TouchableOpacity
-                                        onPress={() => setShowCurrentPassword(!showCurrentPassword)}
-                                        style={styles.eyeIcon}
-                                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                    >
-                                        <Ionicons
-                                            name={showCurrentPassword ? "eye-off-outline" : "eye-outline"}
-                                            size={20}
-                                            color={COLORS.textSecondary}
-                                        />
-                                    </TouchableOpacity>
-                                </View>
-                            </View>
+                            <AnimatedInput
+                                label="Current Password"
+                                icon="lock-closed-outline"
+                                placeholder="Enter current password"
+                                value={currentPassword}
+                                onChangeText={setCurrentPassword}
+                                isPassword={true}
+                            />
 
-                            <View style={styles.inputGroup}>
-                                <Text style={styles.label}>New Password</Text>
-                                <View style={styles.inputWrapper}>
-                                    <Ionicons name="lock-closed-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                                    <TextInput
-                                        style={styles.input}
-                                        placeholder="Enter new password"
-                                        placeholderTextColor={COLORS.textTertiary}
-                                        value={newPassword}
-                                        onChangeText={setNewPassword}
-                                        secureTextEntry={!showNewPassword}
-                                    />
-                                    <TouchableOpacity
-                                        onPress={() => setShowNewPassword(!showNewPassword)}
-                                        style={styles.eyeIcon}
-                                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                    >
-                                        <Ionicons
-                                            name={showNewPassword ? "eye-off-outline" : "eye-outline"}
-                                            size={20}
-                                            color={COLORS.textSecondary}
-                                        />
-                                    </TouchableOpacity>
-                                </View>
-                            </View>
+                            <AnimatedInput
+                                label="New Password"
+                                icon="lock-closed-outline"
+                                placeholder="Enter new password"
+                                value={newPassword}
+                                onChangeText={setNewPassword}
+                                isPassword={true}
+                            />
                         </>
                     )}
 
@@ -329,15 +300,26 @@ const ProfileScreen = ({ navigation }) => {
                                 <Text style={styles.cancelButtonText}>Cancel</Text>
                             </TouchableOpacity>
                             <TouchableOpacity
-                                style={[styles.saveButton, isSaving && styles.primaryButtonDisabled]}
                                 onPress={handleSave}
+                                onPressIn={handleSavePressIn}
+                                onPressOut={handleSavePressOut}
                                 disabled={isSaving}
+                                activeOpacity={0.9}
                             >
-                                {isSaving ? (
-                                    <ActivityIndicator color={COLORS.textInverse} size="small" />
-                                ) : (
-                                    <Text style={styles.saveButtonText}>Save Changes</Text>
-                                )}
+                                <Animated.View style={{ transform: [{ scale: saveScaleAnim }] }}>
+                                    <LinearGradient
+                                        colors={[COLORS.primary, COLORS.accent]}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 0 }}
+                                        style={[styles.saveButton, isSaving && styles.primaryButtonDisabled]}
+                                    >
+                                        {isSaving ? (
+                                            <ActivityIndicator color={COLORS.textInverse} size="small" />
+                                        ) : (
+                                            <Text style={styles.saveButtonText}>Save Changes</Text>
+                                        )}
+                                    </LinearGradient>
+                                </Animated.View>
                             </TouchableOpacity>
                         </View>
                     )}

@@ -1,6 +1,5 @@
-// Card overlay component for camera viewfinder
-import React from 'react';
-import { View, Text, StyleSheet, Dimensions } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, Dimensions, Animated } from 'react-native';
 import { COLORS, CARD_ASPECT_RATIO, SPACING, TYPOGRAPHY } from '../utils/constants';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -9,7 +8,26 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const OVERLAY_WIDTH = SCREEN_WIDTH * 0.8;
 const OVERLAY_HEIGHT = OVERLAY_WIDTH / CARD_ASPECT_RATIO;
 
-const CardOverlay = ({ isDarkMode = false }) => {
+const CardOverlay = () => {
+    const pulseAnim = useRef(new Animated.Value(0.5)).current;
+
+    useEffect(() => {
+        Animated.loop(
+            Animated.sequence([
+                Animated.timing(pulseAnim, {
+                    toValue: 1,
+                    duration: 1200,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(pulseAnim, {
+                    toValue: 0.5,
+                    duration: 1200,
+                    useNativeDriver: true,
+                }),
+            ])
+        ).start();
+    }, [pulseAnim]);
+
     return (
         <View style={styles.container} pointerEvents="none">
             {/* Top overlay */}
@@ -23,10 +41,10 @@ const CardOverlay = ({ isDarkMode = false }) => {
                 {/* Card frame */}
                 <View style={styles.cardFrame}>
                     {/* Corner markers */}
-                    <View style={[styles.corner, styles.cornerTopLeft]} />
-                    <View style={[styles.corner, styles.cornerTopRight]} />
-                    <View style={[styles.corner, styles.cornerBottomLeft]} />
-                    <View style={[styles.corner, styles.cornerBottomRight]} />
+                    <Animated.View style={[styles.corner, styles.cornerTopLeft, { opacity: pulseAnim }]} />
+                    <Animated.View style={[styles.corner, styles.cornerTopRight, { opacity: pulseAnim }]} />
+                    <Animated.View style={[styles.corner, styles.cornerBottomLeft, { opacity: pulseAnim }]} />
+                    <Animated.View style={[styles.corner, styles.cornerBottomRight, { opacity: pulseAnim }]} />
                 </View>
 
                 {/* Right overlay */}

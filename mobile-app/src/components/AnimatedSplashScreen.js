@@ -1,6 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet, Image, Easing } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS } from '../utils/constants';
+
+const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
 
 const AnimatedSplashScreen = ({ isReady, onFinish }) => {
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -73,6 +76,10 @@ const AnimatedSplashScreen = ({ isReady, onFinish }) => {
 
   return (
     <Animated.View style={[styles.container, { opacity: opacityAnim }]}>
+      <LinearGradient
+        colors={['#FFFFFF', '#F1F5F9']}
+        style={StyleSheet.absoluteFill}
+      />
       <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: translateYAnim }, { rotate: spin }], alignItems: 'center' }}>
         <Image 
           source={require('../../assets/icon.png')} 
@@ -82,7 +89,12 @@ const AnimatedSplashScreen = ({ isReady, onFinish }) => {
         
         {/* Minimalistic Progress Bar */}
         <View style={styles.progressBarContainer}>
-          <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
+          <AnimatedLinearGradient
+            colors={[COLORS.primary, COLORS.accent]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={[styles.progressFill, { width: progressWidth }]}
+          />
         </View>
       </Animated.View>
     </Animated.View>

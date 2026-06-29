@@ -1,5 +1,5 @@
 // Login Screen - Authentication UI matching the app's design language
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     View,
     Text,
@@ -11,11 +11,14 @@ import {
     ActivityIndicator,
     Alert,
     Image,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useDispatch, useSelector } from 'react-redux';
 import { performLogin, performGoogleSignIn, clearAuthError, setGuestMode } from '../store/authSlice';
+import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const LoginScreen = ({ navigation }) => {
@@ -23,7 +26,41 @@ const LoginScreen = ({ navigation }) => {
     const { isLoading, error } = useSelector((state) => state.auth);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
+
+    const loginScaleAnim = useRef(new Animated.Value(1)).current;
+    const googleScaleAnim = useRef(new Animated.Value(1)).current;
+
+    const handleLoginPressIn = () => {
+        Animated.spring(loginScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleLoginPressOut = () => {
+        Animated.spring(loginScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleGooglePressIn = () => {
+        Animated.spring(googleScaleAnim, {
+            toValue: 0.96,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleGooglePressOut = () => {
+        Animated.spring(googleScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
 
     const handleLogin = async () => {
         if (!email.trim() || !password.trim()) {
@@ -79,48 +116,25 @@ const LoginScreen = ({ navigation }) => {
                     )}
 
                     {/* Email Input */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Email</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="mail-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Enter your email"
-                                placeholderTextColor={COLORS.textTertiary}
-                                value={email}
-                                onChangeText={setEmail}
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                            />
-                        </View>
-                    </View>
+                    <AnimatedInput
+                        label="Email"
+                        icon="mail-outline"
+                        placeholder="Enter your email"
+                        value={email}
+                        onChangeText={setEmail}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                    />
 
                     {/* Password Input */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Password</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="lock-closed-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Enter your password"
-                                placeholderTextColor={COLORS.textTertiary}
-                                value={password}
-                                onChangeText={setPassword}
-                                secureTextEntry={!showPassword}
-                            />
-                            <TouchableOpacity 
-                                onPress={() => setShowPassword(!showPassword)} 
-                                style={styles.eyeIcon}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                            >
-                                <Ionicons 
-                                    name={showPassword ? "eye-off-outline" : "eye-outline"} 
-                                    size={20} 
-                                    color={COLORS.textSecondary} 
-                                />
-                            </TouchableOpacity>
-                        </View>
-                    </View>
+                    <AnimatedInput
+                        label="Password"
+                        icon="lock-closed-outline"
+                        placeholder="Enter your password"
+                        value={password}
+                        onChangeText={setPassword}
+                        isPassword={true}
+                    />
 
                     <TouchableOpacity 
                         style={styles.forgotPassword}
@@ -131,15 +145,26 @@ const LoginScreen = ({ navigation }) => {
 
                     {/* Action Buttons */}
                     <TouchableOpacity
-                        style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
                         onPress={handleLogin}
+                        onPressIn={handleLoginPressIn}
+                        onPressOut={handleLoginPressOut}
                         disabled={isLoading}
+                        activeOpacity={0.9}
                     >
-                        {isLoading ? (
-                            <ActivityIndicator color={COLORS.textInverse} />
-                        ) : (
-                            <Text style={styles.primaryButtonText}>Login</Text>
-                        )}
+                        <Animated.View style={{ transform: [{ scale: loginScaleAnim }] }}>
+                            <LinearGradient
+                                colors={[COLORS.primary, COLORS.accent]}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
+                            >
+                                {isLoading ? (
+                                    <ActivityIndicator color={COLORS.textInverse} />
+                                ) : (
+                                    <Text style={styles.primaryButtonText}>Login</Text>
+                                )}
+                            </LinearGradient>
+                        </Animated.View>
                     </TouchableOpacity>
 
                     <View style={styles.dividerContainer}>
@@ -149,12 +174,18 @@ const LoginScreen = ({ navigation }) => {
                     </View>
 
                     <TouchableOpacity 
-                        style={styles.googleButton}
                         onPress={handleGoogleSignIn}
+                        onPressIn={handleGooglePressIn}
+                        onPressOut={handleGooglePressOut}
                         disabled={isLoading}
+                        activeOpacity={0.9}
                     >
-                        <Ionicons name="logo-google" size={20} color="#DB4437" style={styles.googleIcon} />
-                        <Text style={styles.googleButtonText}>Sign in with Google</Text>
+                        <Animated.View style={{ transform: [{ scale: googleScaleAnim }] }}>
+                            <View style={styles.googleButton}>
+                                <Ionicons name="logo-google" size={20} color="#DB4437" style={styles.googleIcon} />
+                                <Text style={styles.googleButtonText}>Sign in with Google</Text>
+                            </View>
+                        </Animated.View>
                     </TouchableOpacity>
 
                     <TouchableOpacity style={styles.secondaryButton} onPress={handleSkip}>

@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
     View,
     Text,
-    TextInput,
     StyleSheet,
     TouchableOpacity,
     KeyboardAvoidingView,
@@ -10,16 +9,54 @@ import {
     ActivityIndicator,
     Alert,
     Image,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { forgotPassword } from '../services/authService';
+import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ForgotPasswordScreen = ({ navigation }) => {
     const [email, setEmail] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
+
+    const buttonScaleAnim = useRef(new Animated.Value(1)).current;
+    const backScaleAnim = useRef(new Animated.Value(1)).current;
+
+    const handleButtonPressIn = () => {
+        Animated.spring(buttonScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleButtonPressOut = () => {
+        Animated.spring(buttonScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleBackPressIn = () => {
+        Animated.spring(backScaleAnim, {
+            toValue: 0.85,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleBackPressOut = () => {
+        Animated.spring(backScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
 
     const handleForgotPassword = async () => {
         if (!email.trim()) {
@@ -58,10 +95,14 @@ const ForgotPasswordScreen = ({ navigation }) => {
         <SafeAreaView style={styles.container}>
             <View style={styles.headerRow}>
                 <TouchableOpacity 
-                    style={styles.backButton} 
                     onPress={() => navigation.goBack()}
+                    onPressIn={handleBackPressIn}
+                    onPressOut={handleBackPressOut}
+                    activeOpacity={0.8}
                 >
-                    <Ionicons name="arrow-back" size={24} color={COLORS.textPrimary} />
+                    <Animated.View style={{ transform: [{ scale: backScaleAnim }] }}>
+                        <Ionicons name="arrow-back" size={24} color={COLORS.textPrimary} style={styles.backButton} />
+                    </Animated.View>
                 </TouchableOpacity>
             </View>
 
@@ -85,35 +126,39 @@ const ForgotPasswordScreen = ({ navigation }) => {
                         </View>
                     ) : null}
 
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Email</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="mail-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Enter your email"
-                                placeholderTextColor={COLORS.textTertiary}
-                                value={email}
-                                onChangeText={(text) => {
-                                    setEmail(text);
-                                    if (error) setError('');
-                                }}
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                            />
-                        </View>
-                    </View>
+                    <AnimatedInput
+                        label="Email"
+                        icon="mail-outline"
+                        placeholder="Enter your email"
+                        value={email}
+                        onChangeText={(text) => {
+                            setEmail(text);
+                            if (error) setError('');
+                        }}
+                        keyboardType="email-address"
+                    />
 
                     <TouchableOpacity
-                        style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
                         onPress={handleForgotPassword}
+                        onPressIn={handleButtonPressIn}
+                        onPressOut={handleButtonPressOut}
                         disabled={isLoading}
+                        activeOpacity={0.9}
                     >
-                        {isLoading ? (
-                            <ActivityIndicator color={COLORS.textInverse} />
-                        ) : (
-                            <Text style={styles.primaryButtonText}>Send Reset Token</Text>
-                        )}
+                        <Animated.View style={{ transform: [{ scale: buttonScaleAnim }] }}>
+                            <LinearGradient
+                                colors={[COLORS.primary, COLORS.accent]}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
+                            >
+                                {isLoading ? (
+                                    <ActivityIndicator color={COLORS.textInverse} />
+                                ) : (
+                                    <Text style={styles.primaryButtonText}>Send Reset Token</Text>
+                                )}
+                            </LinearGradient>
+                        </Animated.View>
                     </TouchableOpacity>
                 </View>
             </KeyboardAvoidingView>

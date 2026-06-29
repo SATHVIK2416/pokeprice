@@ -1,24 +1,33 @@
 // Processing Screen - Shows upload progress and handles API call
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
     View,
     Text,
     Image,
     StyleSheet,
     TouchableOpacity,
+    Dimensions,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { performScan, resetScan } from '../store/scanSlice';
 import { ProgressIndicator } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const PREVIEW_WIDTH = SCREEN_WIDTH * 0.6;
+const PREVIEW_HEIGHT = PREVIEW_WIDTH / 0.71;
 
 const ProcessingScreen = ({ navigation }) => {
     const dispatch = useDispatch();
     const { currentImage, status, uploadProgress, error, result } = useSelector(
         (state) => state.scan
     );
+
+    const scanLineAnim = useRef(new Animated.Value(0)).current;
 
     // Start scan when screen mounts
     useEffect(() => {
@@ -33,6 +42,28 @@ const ProcessingScreen = ({ navigation }) => {
             navigation.replace('Results', { scanResult: result });
         }
     }, [status, result, navigation]);
+
+    // Laser scanning animation loop
+    useEffect(() => {
+        if (status !== 'error') {
+            Animated.loop(
+                Animated.sequence([
+                    Animated.timing(scanLineAnim, {
+                        toValue: 1,
+                        duration: 1800,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(scanLineAnim, {
+                        toValue: 0,
+                        duration: 1800,
+                        useNativeDriver: true,
+                    })
+                ])
+            ).start();
+        } else {
+            scanLineAnim.setValue(0);
+        }
+    }, [status]);
 
     const handleCancel = () => {
         dispatch(resetScan());
@@ -59,6 +90,11 @@ const ProcessingScreen = ({ navigation }) => {
         }
     };
 
+    const translateY = scanLineAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, PREVIEW_HEIGHT],
+    });
+
     return (
         <SafeAreaView style={styles.container}>
             {/* Header */}
@@ -78,8 +114,23 @@ const ProcessingScreen = ({ navigation }) => {
                         <Image
                             source={{ uri: currentImage }}
                             style={styles.previewImage}
-                            resizeMode="contain"
+                            resizeMode="cover"
                         />
+                        {status !== 'error' && (
+                            <Animated.View
+                                style={[
+                                    styles.scanLine,
+                                    {
+                                        transform: [{ translateY }],
+                                    },
+                                ]}
+                            >
+                                <LinearGradient
+                                    colors={['rgba(255, 59, 92, 0.1)', COLORS.primary, 'rgba(255, 59, 92, 0.1)']}
+                                    style={StyleSheet.absoluteFill}
+                                />
+                            </Animated.View>
+                        )}
                     </View>
                 )}
 
@@ -148,17 +199,29 @@ const styles = StyleSheet.create({
     },
     previewContainer: {
         alignSelf: 'center',
-        width: '60%',
-        aspectRatio: 0.71,
+        width: PREVIEW_WIDTH,
+        height: PREVIEW_HEIGHT,
         borderRadius: BORDER_RADIUS.lg,
         overflow: 'hidden',
         backgroundColor: COLORS.surfaceAlt,
         marginBottom: SPACING.xxl,
-        ...SHADOWS.md,
+        position: 'relative',
+        ...SHADOWS.lg,
     },
     previewImage: {
         width: '100%',
         height: '100%',
+    },
+    scanLine: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        height: 12,
+        shadowColor: COLORS.primary,
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.8,
+        shadowRadius: 10,
+        elevation: 6,
     },
     progressContainer: {
         alignItems: 'center',

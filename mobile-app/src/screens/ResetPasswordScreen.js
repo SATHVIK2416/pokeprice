@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     View,
     Text,
-    TextInput,
     StyleSheet,
     TouchableOpacity,
     KeyboardAvoidingView,
@@ -10,21 +9,27 @@ import {
     ActivityIndicator,
     Alert,
     Image,
+    Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { resetPassword, forgotPassword } from '../services/authService';
+import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ResetPasswordScreen = ({ navigation, route }) => {
     const { email } = route.params || {};
     const [token, setToken] = useState('');
     const [newPassword, setNewPassword] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [isResending, setIsResending] = useState(false);
     const [error, setError] = useState('');
     const [cooldown, setCooldown] = useState(60);
+
+    const resetScaleAnim = useRef(new Animated.Value(1)).current;
+    const resendScaleAnim = useRef(new Animated.Value(1)).current;
+    const backScaleAnim = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
         let timer;
@@ -33,6 +38,54 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         }
         return () => clearTimeout(timer);
     }, [cooldown]);
+
+    const handleResetPressIn = () => {
+        Animated.spring(resetScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleResetPressOut = () => {
+        Animated.spring(resetScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleResendPressIn = () => {
+        Animated.spring(resendScaleAnim, {
+            toValue: 0.95,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleResendPressOut = () => {
+        Animated.spring(resendScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleBackPressIn = () => {
+        Animated.spring(backScaleAnim, {
+            toValue: 0.85,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const handleBackPressOut = () => {
+        Animated.spring(backScaleAnim, {
+            toValue: 1,
+            friction: 4,
+            tension: 40,
+            useNativeDriver: true,
+        }).start();
+    };
 
     const handleResendCode = async () => {
         if (!email) return;
@@ -83,10 +136,14 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         <SafeAreaView style={styles.container}>
             <View style={styles.headerRow}>
                 <TouchableOpacity 
-                    style={styles.backButton} 
                     onPress={() => navigation.goBack()}
+                    onPressIn={handleBackPressIn}
+                    onPressOut={handleBackPressOut}
+                    activeOpacity={0.8}
                 >
-                    <Ionicons name="arrow-back" size={24} color={COLORS.textPrimary} />
+                    <Animated.View style={{ transform: [{ scale: backScaleAnim }] }}>
+                        <Ionicons name="arrow-back" size={24} color={COLORS.textPrimary} style={styles.backButton} />
+                    </Animated.View>
                 </TouchableOpacity>
             </View>
 
@@ -113,85 +170,79 @@ const ResetPasswordScreen = ({ navigation, route }) => {
                     ) : null}
 
                     {/* Token Input */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Reset Token</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="ticket-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Enter reset token"
-                                placeholderTextColor={COLORS.textTertiary}
-                                value={token}
-                                onChangeText={(text) => {
-                                    setToken(text.toUpperCase());
-                                    if (error) setError('');
-                                }}
-                                autoCapitalize="characters"
-                            />
-                        </View>
-                    </View>
+                    <AnimatedInput
+                        label="Reset Token"
+                        icon="ticket-outline"
+                        placeholder="Enter reset token"
+                        value={token}
+                        onChangeText={(text) => {
+                            setToken(text.toUpperCase());
+                            if (error) setError('');
+                        }}
+                        autoCapitalize="characters"
+                    />
 
                     {/* New Password Input */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.label}>New Password</Text>
-                        <View style={styles.inputWrapper}>
-                            <Ionicons name="lock-closed-outline" size={20} color={COLORS.textSecondary} style={styles.inputIcon} />
-                            <TextInput
-                                style={styles.input}
-                                placeholder="Enter new password"
-                                placeholderTextColor={COLORS.textTertiary}
-                                value={newPassword}
-                                onChangeText={(text) => {
-                                    setNewPassword(text);
-                                    if (error) setError('');
-                                }}
-                                secureTextEntry={!showPassword}
-                            />
-                            <TouchableOpacity 
-                                onPress={() => setShowPassword(!showPassword)} 
-                                style={styles.eyeIcon}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                            >
-                                <Ionicons 
-                                    name={showPassword ? "eye-off-outline" : "eye-outline"} 
-                                    size={20} 
-                                    color={COLORS.textSecondary} 
-                                />
-                            </TouchableOpacity>
-                        </View>
-                        <Text style={styles.helperText}>
-                            Must contain at least 8 characters, an uppercase letter, a lowercase letter, and a number.
-                        </Text>
-                    </View>
+                    <AnimatedInput
+                        label="New Password"
+                        icon="lock-closed-outline"
+                        placeholder="Enter new password"
+                        value={newPassword}
+                        onChangeText={(text) => {
+                            setNewPassword(text);
+                            if (error) setError('');
+                        }}
+                        isPassword={true}
+                    />
+                    <Text style={styles.helperText}>
+                        Must contain at least 8 characters, an uppercase letter, a lowercase letter, and a number.
+                    </Text>
 
                     <TouchableOpacity
-                        style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
                         onPress={handleResetPassword}
+                        onPressIn={handleResetPressIn}
+                        onPressOut={handleResetPressOut}
                         disabled={isLoading}
+                        activeOpacity={0.9}
                     >
-                        {isLoading ? (
-                            <ActivityIndicator color={COLORS.textInverse} />
-                        ) : (
-                            <Text style={styles.primaryButtonText}>Reset Password</Text>
-                        )}
+                        <Animated.View style={{ transform: [{ scale: resetScaleAnim }] }}>
+                            <LinearGradient
+                                colors={[COLORS.primary, COLORS.accent]}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
+                            >
+                                {isLoading ? (
+                                    <ActivityIndicator color={COLORS.textInverse} />
+                                ) : (
+                                    <Text style={styles.primaryButtonText}>Reset Password</Text>
+                                )}
+                            </LinearGradient>
+                        </Animated.View>
                     </TouchableOpacity>
 
                     {/* Resend Code Button */}
                     <TouchableOpacity
-                        style={styles.resendButton}
                         onPress={handleResendCode}
+                        onPressIn={handleResendPressIn}
+                        onPressOut={handleResendPressOut}
                         disabled={cooldown > 0 || isResending}
+                        activeOpacity={0.8}
                     >
-                        {isResending ? (
-                            <ActivityIndicator size="small" color={COLORS.primary} />
-                        ) : (
-                            <Text style={[
-                                styles.resendButtonText,
-                                cooldown > 0 && styles.resendButtonTextDisabled
-                            ]}>
-                                {cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
-                            </Text>
-                        )}
+                        <Animated.View style={{ transform: [{ scale: resendScaleAnim }] }}>
+                            <View style={styles.resendButton}>
+                                {isResending ? (
+                                    <ActivityIndicator size="small" color={COLORS.primary} />
+                                ) : (
+                                    <Text style={[
+                                        styles.resendButtonText,
+                                        cooldown > 0 && styles.resendButtonTextDisabled
+                                    ]}>
+                                        {cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
+                                    </Text>
+                                )}
+                            </View>
+                        </Animated.View>
                     </TouchableOpacity>
                 </View>
             </KeyboardAvoidingView>
