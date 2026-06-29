@@ -9,6 +9,7 @@ import {
     Platform,
     ActivityIndicator,
     Alert,
+    Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -95,7 +96,7 @@ const ResetPasswordScreen = ({ navigation, route }) => {
             >
                 <View style={styles.headerContainer}>
                     <View style={styles.iconContainer}>
-                        <Ionicons name="key-outline" size={48} color={COLORS.primary} />
+                        <Image source={require('../../assets/icon.png')} style={{ width: 64, height: 64, borderRadius: 16 }} resizeMode="contain" />
                     </View>
                     <Text style={styles.title}>Reset Password</Text>
                     <Text style={styles.subtitle}>

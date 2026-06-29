@@ -7,6 +7,7 @@ import {
     TouchableOpacity,
     FlatList,
     Dimensions,
+    Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
@@ -53,7 +54,10 @@ const HomeScreen = ({ navigation }) => {
             {/* Header */}
             <View style={styles.header}>
                 <View style={styles.headerRow}>
-                    <Text style={styles.appTitle}>PokéPrice</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Image source={require('../../assets/icon.png')} style={{ width: 36, height: 36, marginRight: 8, borderRadius: 8 }} resizeMode="contain" />
+                        <Text style={styles.appTitle}>PokéPrice</Text>
+                    </View>
                     <TouchableOpacity onPress={handleProfilePress} style={styles.profileButton}>
                         <Ionicons
                             name={isAuthenticated ? "person-circle" : "person-circle-outline"}

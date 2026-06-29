@@ -1,5 +1,5 @@
 // Main App entry point with navigation and state management
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -22,6 +22,7 @@ import {
 } from './src/screens';
 import { restoreSession } from './src/store/authSlice';
 import { COLORS } from './src/utils/constants';
+import AnimatedSplashScreen from './src/components/AnimatedSplashScreen';
 
 // Keep the splash screen visible while we fetch resources
 SplashScreen.preventAutoHideAsync().catch(() => { });
@@ -45,6 +46,7 @@ const screenOptions = {
 function AppContent() {
   const dispatch = useDispatch();
   const { isRestoringSession, isAuthenticated, isGuest } = useSelector((state) => state.auth);
+  const [isAnimationFinished, setIsAnimationFinished] = useState(false);
 
   const onLayoutRootView = useCallback(async () => {
     console.log("App.js: Root Layout Ready, Hiding Splash Screen");
@@ -60,12 +62,13 @@ function AppContent() {
   // Determine initial route based on auth state
   const initialRoute = (isAuthenticated || isGuest) ? 'Home' : 'Login';
 
-  // Show loading screen while checking session
-  if (isRestoringSession) {
+  // Show loading screen while checking session or finishing animation
+  if (isRestoringSession || !isAnimationFinished) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-      </View>
+      <AnimatedSplashScreen 
+        isReady={!isRestoringSession} 
+        onFinish={() => setIsAnimationFinished(true)} 
+      />
     );
   }
 

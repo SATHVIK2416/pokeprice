@@ -11,6 +11,7 @@ import {
     ScrollView,
     ActivityIndicator,
     Alert,
+    Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -111,7 +112,7 @@ const RegisterScreen = ({ navigation }) => {
                     {/* Header */}
                     <View style={styles.headerContainer}>
                         <View style={styles.logoPlaceholder}>
-                            <Ionicons name="person-add" size={64} color={COLORS.primary} />
+                            <Image source={require('../../assets/icon.png')} style={{ width: 80, height: 80, borderRadius: 20 }} resizeMode="contain" />
                         </View>
                         <Text style={styles.appTitle}>Create Account</Text>
                         <Text style={styles.appSubtitle}>Join PokéPrice to track your collection</Text>

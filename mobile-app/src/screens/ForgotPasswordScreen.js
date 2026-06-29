@@ -9,6 +9,7 @@ import {
     Platform,
     ActivityIndicator,
     Alert,
+    Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -70,7 +71,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
             >
                 <View style={styles.headerContainer}>
                     <View style={styles.iconContainer}>
-                        <Ionicons name="lock-closed-outline" size={48} color={COLORS.primary} />
+                        <Image source={require('../../assets/icon.png')} style={{ width: 64, height: 64, borderRadius: 16 }} resizeMode="contain" />
                     </View>
                     <Text style={styles.title}>Forgot Password?</Text>
                     <Text style={styles.subtitle}>Enter your email address and we'll send you a token to reset your password.</Text>

@@ -10,6 +10,7 @@ import {
     Platform,
     ActivityIndicator,
     Alert,
+    Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -61,7 +62,7 @@ const LoginScreen = ({ navigation }) => {
                 {/* Header Section */}
                 <View style={styles.headerContainer}>
                     <View style={styles.logoPlaceholder}>
-                        <Ionicons name="albums" size={64} color={COLORS.primary} />
+                        <Image source={require('../../assets/icon.png')} style={{ width: 80, height: 80, borderRadius: 20 }} resizeMode="contain" />
                     </View>
                     <Text style={styles.appTitle}>PokéPrice</Text>
                     <Text style={styles.appSubtitle}>Welcome back! Please login below.</Text>
