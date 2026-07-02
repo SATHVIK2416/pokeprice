@@ -21,8 +21,33 @@ import {
   ResetPasswordScreen,
 } from './src/screens';
 import { restoreSession } from './src/store/authSlice';
+import { ClerkProvider } from '@clerk/clerk-expo';
+import * as SecureStore from 'expo-secure-store';
 import { COLORS } from './src/utils/constants';
 import AnimatedSplashScreen from './src/components/AnimatedSplashScreen';
+
+const tokenCache = {
+  async getToken(key) {
+    try {
+      return await SecureStore.getItemAsync(key);
+    } catch (err) {
+      return null;
+    }
+  },
+  async saveToken(key, value) {
+    try {
+      return await SecureStore.setItemAsync(key, value);
+    } catch (err) {
+      return;
+    }
+  },
+};
+
+const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
+
+if (!publishableKey) {
+  throw new Error('Missing EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY');
+}
 
 // Keep the splash screen visible while we fetch resources
 SplashScreen.preventAutoHideAsync().catch(() => { });
@@ -145,9 +170,11 @@ export default function App() {
   console.log("App.js: Full App Rendering...");
 
   return (
-    <Provider store={store}>
-      <AppContent />
-    </Provider>
+    <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
+      <Provider store={store}>
+        <AppContent />
+      </Provider>
+    </ClerkProvider>
   );
 }
 
