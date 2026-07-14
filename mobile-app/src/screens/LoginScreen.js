@@ -1,34 +1,35 @@
 // Login Screen - Authentication UI matching the app's design language
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import {
     View,
     Text,
-    TextInput,
     StyleSheet,
     TouchableOpacity,
     KeyboardAvoidingView,
     Platform,
     ActivityIndicator,
-    Alert,
     Image,
     Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useDispatch, useSelector } from 'react-redux';
-import { performLogin, performGoogleSignIn, clearAuthError, setGuestMode } from '../store/authSlice';
+import { useDispatch } from 'react-redux';
+import { setGuestMode } from '../store/authSlice';
 import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import { useSignIn } from '@clerk/clerk-expo';
 
 const LoginScreen = ({ navigation }) => {
     const dispatch = useDispatch();
-    const { isLoading, error } = useSelector((state) => state.auth);
+    const { signIn, setActive, isLoaded } = useSignIn();
+    
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+    const [error, setError] = useState('');
 
     const loginScaleAnim = useRef(new Animated.Value(1)).current;
-    const googleScaleAnim = useRef(new Animated.Value(1)).current;
 
     const handleLoginPressIn = () => {
         Animated.spring(loginScaleAnim, {
@@ -46,37 +47,33 @@ const LoginScreen = ({ navigation }) => {
         }).start();
     };
 
-    const handleGooglePressIn = () => {
-        Animated.spring(googleScaleAnim, {
-            toValue: 0.96,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleGooglePressOut = () => {
-        Animated.spring(googleScaleAnim, {
-            toValue: 1,
-            friction: 4,
-            tension: 40,
-            useNativeDriver: true,
-        }).start();
-    };
-
     const handleLogin = async () => {
+        if (!isLoaded) return;
         if (!email.trim() || !password.trim()) {
-            Alert.alert('Error', 'Please enter both email and password');
+            setError('Please enter both email and password');
             return;
         }
-        const result = await dispatch(performLogin({ email: email.trim(), password }));
-        if (performLogin.fulfilled.match(result)) {
-            navigation.replace('Home');
-        }
-    };
 
-    const handleGoogleSignIn = async () => {
-        const result = await dispatch(performGoogleSignIn());
-        if (performGoogleSignIn.fulfilled.match(result)) {
-            navigation.replace('Home');
+        setIsLoading(true);
+        setError('');
+
+        try {
+            const completeSignIn = await signIn.create({
+                identifier: email.trim(),
+                password,
+            });
+
+            if (completeSignIn.status === 'complete') {
+                await setActive({ session: completeSignIn.createdSessionId });
+                navigation.replace('Home');
+            } else {
+                setError('Additional steps required for login');
+            }
+        } catch (err) {
+            console.error(JSON.stringify(err, null, 2));
+            setError(err.errors?.[0]?.message || 'Login failed');
+        } finally {
+            setIsLoading(false);
         }
     };
 
@@ -84,11 +81,6 @@ const LoginScreen = ({ navigation }) => {
         dispatch(setGuestMode());
         navigation.replace('Home');
     };
-
-    // Clear errors when screen is focused
-    useEffect(() => {
-        return () => dispatch(clearAuthError());
-    }, [dispatch]);
 
     return (
         <SafeAreaView style={styles.container}>
@@ -108,12 +100,12 @@ const LoginScreen = ({ navigation }) => {
                 {/* Form Section */}
                 <View style={styles.formContainer}>
                     {/* Error Banner */}
-                    {error && (
+                    {error ? (
                         <View style={styles.errorBanner}>
                             <Ionicons name="alert-circle" size={18} color={COLORS.error} />
                             <Text style={styles.errorText}>{error}</Text>
                         </View>
-                    )}
+                    ) : null}
 
                     {/* Email Input */}
                     <AnimatedInput
@@ -136,12 +128,7 @@ const LoginScreen = ({ navigation }) => {
                         isPassword={true}
                     />
 
-                    <TouchableOpacity 
-                        style={styles.forgotPassword}
-                        onPress={() => navigation.navigate('ForgotPassword')}
-                    >
-                        <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-                    </TouchableOpacity>
+
 
                     {/* Action Buttons */}
                     <TouchableOpacity
@@ -164,27 +151,6 @@ const LoginScreen = ({ navigation }) => {
                                     <Text style={styles.primaryButtonText}>Login</Text>
                                 )}
                             </LinearGradient>
-                        </Animated.View>
-                    </TouchableOpacity>
-
-                    <View style={styles.dividerContainer}>
-                        <View style={styles.dividerLine} />
-                        <Text style={styles.dividerText}>OR</Text>
-                        <View style={styles.dividerLine} />
-                    </View>
-
-                    <TouchableOpacity 
-                        onPress={handleGoogleSignIn}
-                        onPressIn={handleGooglePressIn}
-                        onPressOut={handleGooglePressOut}
-                        disabled={isLoading}
-                        activeOpacity={0.9}
-                    >
-                        <Animated.View style={{ transform: [{ scale: googleScaleAnim }] }}>
-                            <View style={styles.googleButton}>
-                                <Ionicons name="logo-google" size={20} color="#DB4437" style={styles.googleIcon} />
-                                <Text style={styles.googleButtonText}>Sign in with Google</Text>
-                            </View>
                         </Animated.View>
                     </TouchableOpacity>
 
@@ -257,38 +223,6 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.sizes.sm,
         color: COLORS.error,
     },
-    inputGroup: {
-        marginBottom: SPACING.lg,
-    },
-    label: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.xs,
-    },
-    inputWrapper: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: COLORS.surface,
-        borderWidth: 1,
-        borderColor: COLORS.surfaceAlt,
-        borderRadius: BORDER_RADIUS.md,
-        paddingHorizontal: SPACING.md,
-        height: 56,
-        ...SHADOWS.sm,
-    },
-    inputIcon: {
-        marginRight: SPACING.sm,
-    },
-    input: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textPrimary,
-        height: '100%',
-    },
-    eyeIcon: {
-        marginLeft: SPACING.sm,
-    },
     forgotPassword: {
         alignSelf: 'flex-end',
         marginBottom: SPACING.xl,
@@ -337,42 +271,6 @@ const styles = StyleSheet.create({
         fontSize: TYPOGRAPHY.sizes.md,
         fontWeight: '700',
         color: COLORS.primary,
-    },
-    dividerContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginVertical: SPACING.md,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: COLORS.surfaceAlt,
-    },
-    dividerText: {
-        marginHorizontal: SPACING.sm,
-        color: COLORS.textTertiary,
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-    },
-    googleButton: {
-        flexDirection: 'row',
-        backgroundColor: COLORS.surface,
-        borderRadius: BORDER_RADIUS.round,
-        paddingVertical: SPACING.md,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: SPACING.md,
-        borderWidth: 1,
-        borderColor: '#E0E0E0',
-        ...SHADOWS.sm,
-    },
-    googleIcon: {
-        marginRight: SPACING.sm,
-    },
-    googleButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
     },
 });
 

@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth, useUser } from '@clerk/clerk-expo';
 import { loadHistory } from '../store/historySlice';
 import { HistoryItem } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
@@ -23,7 +24,10 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HomeScreen = ({ navigation }) => {
     const dispatch = useDispatch();
     const { items: historyItems, isLoading } = useSelector((state) => state.history);
-    const { user, isAuthenticated, isGuest } = useSelector((state) => state.auth);
+    const { isGuest } = useSelector((state) => state.auth);
+    const { isSignedIn } = useAuth();
+    const { user } = useUser();
+    const isAuthenticated = isSignedIn;
 
     const scanScaleAnim = useRef(new Animated.Value(1)).current;
 
@@ -87,7 +91,7 @@ const HomeScreen = ({ navigation }) => {
                     </TouchableOpacity>
                 </View>
                 <Text style={styles.appSubtitle}>
-                    {isAuthenticated ? `Welcome, ${user?.display_name || user?.username}!` : 'Scan & Price Your Cards'}
+                    {isAuthenticated ? `Welcome, ${user?.firstName || user?.username || 'Trainer'}!` : 'Scan & Price Your Cards'}
                 </Text>
             </View>
 

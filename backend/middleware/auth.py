@@ -1,68 +1,81 @@
-"""FastAPI dependency for JWT authentication on protected routes."""
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+"""FastAPI dependency for JWT authentication using Clerk on protected routes."""
+import os
+from fastapi import Request, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-import jwt
+from clerk_backend_api import Clerk
+from clerk_backend_api.security.types import AuthenticateRequestOptions
 
+from config import get_settings
 from database import get_db
 from models.user import User
-from utils.security import decode_token
-from utils.token_blacklist import is_token_blacklisted
 
-# This extracts the Bearer token from the Authorization header
-security_scheme = HTTPBearer()
+
+def get_clerk_client() -> Clerk:
+    return Clerk(bearer_auth=get_settings().CLERK_SECRET_KEY)
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),
+    request: Request,
     db: Session = Depends(get_db),
 ) -> User:
     """
-    FastAPI dependency: extracts + validates JWT, returns the User ORM object.
+    FastAPI dependency: extracts + validates Clerk JWT, returns the User ORM object.
     Use as: current_user: User = Depends(get_current_user)
     """
-    token = credentials.credentials
-
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Invalid or expired token",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-
+    clerk = get_clerk_client()
     try:
-        payload = decode_token(token)
-    except jwt.ExpiredSignatureError:
+        request_state = clerk.authenticate_request(
+            request, 
+            AuthenticateRequestOptions()
+        )
+    except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has expired",
+            detail=f"Token validation error: {str(e)}",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    except jwt.InvalidTokenError:
-        raise credentials_exception
 
-    # Check token type
-    if payload.get("type") != "access":
+    if not request_state.is_signed_in:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token type. Use an access token.",
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
         )
-
-    # Check blacklist (logout check)
-    jti = payload.get("jti")
-    if jti and is_token_blacklisted(db, jti):
+        
+    clerk_id = request_state.payload.get("sub")
+    if not clerk_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has been revoked",
+            detail="Token missing subject (clerk_id)",
         )
 
     # Fetch user from DB
-    user_id = payload.get("sub")
-    if user_id is None:
-        raise credentials_exception
-
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    user = db.query(User).filter(User.clerk_id == clerk_id).first()
+    
     if user is None:
-        raise credentials_exception
+        # Lazily create user if they don't exist in our DB yet
+        # Fetching basic info from Clerk to populate the local DB record
+        try:
+            clerk_user = clerk.users.get(clerk_id)
+            email = clerk_user.email_addresses[0].email_address if clerk_user.email_addresses else None
+            display_name = clerk_user.first_name if clerk_user.first_name else clerk_user.username
+            avatar_url = clerk_user.image_url
+            username = clerk_user.username
+        except Exception as e:
+            # Fallback if Clerk API call fails
+            email, display_name, avatar_url, username = None, None, None, None
+
+        user = User(
+            clerk_id=clerk_id,
+            email=email,
+            username=username,
+            display_name=display_name,
+            avatar_url=avatar_url,
+            is_active=True
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
 
     if not user.is_active:
         raise HTTPException(
@@ -73,16 +86,17 @@ async def get_current_user(
     return user
 
 
-# Optional dependency: returns None instead of raising if no token is provided
-# Use for routes that work for both authenticated and guest users
 async def get_optional_user(
-    credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer(auto_error=False)),
+    request: Request,
     db: Session = Depends(get_db),
 ) -> User | None:
     """Returns the user if a valid token is provided, None otherwise."""
-    if credentials is None:
+    # We first check if the auth header is even present to avoid slow verification
+    auth_header = request.headers.get("Authorization")
+    if not auth_header:
         return None
+        
     try:
-        return await get_current_user(credentials, db)
+        return await get_current_user(request, db)
     except HTTPException:
         return None

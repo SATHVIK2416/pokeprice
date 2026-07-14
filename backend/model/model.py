@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 from torchvision import transforms, models
+import timm
 from PIL import Image
 import io
 import os
@@ -10,8 +11,11 @@ class CardClassifier(nn.Module):
         super(CardClassifier, self).__init__()
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         
-        # Load ResNet18 backbone
-        self.backbone = models.resnet18(pretrained=False)
+        # Load ConvNeXt V2 backbone
+        if num_classes:
+            self.backbone = timm.create_model('convnextv2_tiny', pretrained=False, num_classes=num_classes)
+        else:
+            self.backbone = timm.create_model('convnextv2_tiny', pretrained=False)
         self.num_classes = num_classes
         self.classes = []
         

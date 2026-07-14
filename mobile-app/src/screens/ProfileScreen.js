@@ -3,7 +3,6 @@ import React, { useState, useRef } from 'react';
 import {
     View,
     Text,
-    TextInput,
     StyleSheet,
     TouchableOpacity,
     ScrollView,
@@ -13,23 +12,20 @@ import {
     Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { performLogout, editProfile } from '../store/authSlice';
 import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import { useAuth, useUser } from '@clerk/clerk-expo';
 
 const ProfileScreen = ({ navigation }) => {
-    const dispatch = useDispatch();
-    const { user, isLoading, error } = useSelector((state) => state.auth);
+    const { signOut } = useAuth();
+    const { user } = useUser();
 
     const [isEditing, setIsEditing] = useState(false);
-    const [displayName, setDisplayName] = useState(user?.display_name || '');
+    const [displayName, setDisplayName] = useState(user?.firstName || user?.username || '');
     const [currentPassword, setCurrentPassword] = useState('');
     const [newPassword, setNewPassword] = useState('');
-    const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-    const [showNewPassword, setShowNewPassword] = useState(false);
     const [localError, setLocalError] = useState('');
     const [isSaving, setIsSaving] = useState(false);
 
@@ -60,10 +56,9 @@ const ProfileScreen = ({ navigation }) => {
         return name.substring(0, 2).toUpperCase();
     };
 
-    const formatDate = (dateString) => {
-        if (!dateString) return 'N/A';
-        const date = new Date(dateString);
-        return date.toLocaleDateString('en-US', {
+    const formatDate = (date) => {
+        if (!date) return 'N/A';
+        return new Date(date).toLocaleDateString('en-US', {
             year: 'numeric',
             month: 'long',
             day: 'numeric',
@@ -73,9 +68,16 @@ const ProfileScreen = ({ navigation }) => {
     const handleSave = async () => {
         setLocalError('');
 
-        const updates = {};
-        if (displayName.trim() && displayName.trim() !== user?.display_name) {
-            updates.display_name = displayName.trim();
+        if (displayName.trim() && displayName.trim() !== (user?.firstName || user?.username)) {
+            setIsSaving(true);
+            try {
+                await user?.update({ firstName: displayName.trim() });
+            } catch (err) {
+                setLocalError(err.errors?.[0]?.message || 'Failed to update name');
+                setIsSaving(false);
+                return;
+            }
+            setIsSaving(false);
         }
 
         if (newPassword) {
@@ -87,28 +89,27 @@ const ProfileScreen = ({ navigation }) => {
                 setLocalError('New password must be at least 8 characters');
                 return;
             }
-            updates.current_password = currentPassword;
-            updates.new_password = newPassword;
+            setIsSaving(true);
+            try {
+                await user?.updatePassword({
+                    currentPassword,
+                    newPassword,
+                });
+                setCurrentPassword('');
+                setNewPassword('');
+            } catch (err) {
+                setLocalError(err.errors?.[0]?.message || 'Failed to update password');
+                setIsSaving(false);
+                return;
+            }
+            setIsSaving(false);
         }
 
-        if (Object.keys(updates).length === 0) {
-            setIsEditing(false);
-            return;
-        }
-
-        setIsSaving(true);
-        const result = await dispatch(editProfile(updates));
-        setIsSaving(false);
-
-        if (editProfile.fulfilled.match(result)) {
-            setCurrentPassword('');
-            setNewPassword('');
-            setIsEditing(false);
-        }
+        setIsEditing(false);
     };
 
     const handleCancel = () => {
-        setDisplayName(user?.display_name || '');
+        setDisplayName(user?.firstName || user?.username || '');
         setCurrentPassword('');
         setNewPassword('');
         setLocalError('');
@@ -125,7 +126,7 @@ const ProfileScreen = ({ navigation }) => {
                     text: 'Logout',
                     style: 'destructive',
                     onPress: async () => {
-                        await dispatch(performLogout());
+                        await signOut();
                         navigation.replace('Login');
                     },
                 },
@@ -136,7 +137,7 @@ const ProfileScreen = ({ navigation }) => {
     const handleDeleteAccount = () => {
         Alert.alert(
             'Delete Account',
-            'This will deactivate your account. You can contact support to reactivate it later. Are you sure?',
+            'This will permanently delete your account. Are you sure?',
             [
                 { text: 'Cancel', style: 'cancel' },
                 {
@@ -144,25 +145,10 @@ const ProfileScreen = ({ navigation }) => {
                     style: 'destructive',
                     onPress: async () => {
                         try {
-                            const { getAccessToken, clearAuthData } = require('../services/authService');
-                            const { API_BASE_URL, API_ENDPOINTS } = require('../utils/constants');
-                            const token = await getAccessToken();
-                            const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.PROFILE}`, {
-                                method: 'DELETE',
-                                headers: {
-                                    'Authorization': `Bearer ${token}`,
-                                    'Content-Type': 'application/json',
-                                },
-                            });
-                            if (response.ok) {
-                                await clearAuthData();
-                                navigation.replace('Login');
-                            } else {
-                                const data = await response.json();
-                                Alert.alert('Error', data.detail || 'Failed to delete account');
-                            }
+                            await user?.delete();
+                            navigation.replace('Login');
                         } catch (e) {
-                            Alert.alert('Error', 'Network error. Please try again.');
+                            Alert.alert('Error', 'Failed to delete account');
                             console.error(e);
                         }
                     },
@@ -195,25 +181,19 @@ const ProfileScreen = ({ navigation }) => {
             >
                 {/* Avatar + User Info */}
                 <View style={styles.profileSection}>
-                    {user?.avatar_url ? (
-                        <Image source={{ uri: user.avatar_url }} style={styles.avatarImage} />
+                    {user?.imageUrl ? (
+                        <Image source={{ uri: user.imageUrl }} style={styles.avatarImage} />
                     ) : (
                         <View style={styles.avatarCircle}>
-                            <Text style={styles.avatarText}>{getInitials(user?.display_name || user?.username)}</Text>
+                            <Text style={styles.avatarText}>{getInitials(user?.firstName || user?.username)}</Text>
                         </View>
                     )}
-                    <Text style={styles.displayName}>{user?.display_name || user?.username}</Text>
-                    <Text style={styles.username}>@{user?.username}</Text>
-                    <Text style={styles.email}>{user?.email}</Text>
+                    <Text style={styles.displayName}>{user?.firstName || user?.username}</Text>
+                    {user?.username && <Text style={styles.username}>@{user?.username}</Text>}
+                    <Text style={styles.email}>{user?.primaryEmailAddress?.emailAddress}</Text>
                     <Text style={styles.memberSince}>
-                        Member since {formatDate(user?.created_at)}
+                        Member since {formatDate(user?.createdAt)}
                     </Text>
-                    {user?.google_id && (
-                        <View style={styles.googleBadge}>
-                            <Ionicons name="logo-google" size={12} color="#DB4437" />
-                            <Text style={styles.googleBadgeText}>Signed in with Google</Text>
-                        </View>
-                    )}
                 </View>
 
                 {/* Edit Profile Section */}
@@ -229,12 +209,12 @@ const ProfileScreen = ({ navigation }) => {
                         )}
                     </View>
 
-                    {(error || localError) && (
+                    {localError ? (
                         <View style={styles.errorBanner}>
                             <Ionicons name="alert-circle" size={18} color={COLORS.error} />
-                            <Text style={styles.errorText}>{localError || error}</Text>
+                            <Text style={styles.errorText}>{localError}</Text>
                         </View>
-                    )}
+                    ) : null}
 
                     {/* Display Name */}
                     <AnimatedInput
@@ -247,25 +227,17 @@ const ProfileScreen = ({ navigation }) => {
                         maxLength={100}
                     />
 
-                    {/* Username (read-only) */}
-                    <AnimatedInput
-                        label="Username"
-                        icon="at-outline"
-                        value={`@${user?.username}`}
-                        editable={false}
-                    />
-
                     {/* Email (read-only) */}
                     <AnimatedInput
                         label="Email"
                         icon="mail-outline"
-                        value={user?.email}
+                        value={user?.primaryEmailAddress?.emailAddress}
                         editable={false}
                         keyboardType="email-address"
                     />
 
                     {/* Password Change (only in edit mode) */}
-                    {isEditing && !user?.google_id && (
+                    {isEditing && user?.passwordEnabled && (
                         <>
                             <View style={styles.divider} />
                             <Text style={styles.passwordSectionTitle}>Change Password</Text>
@@ -402,21 +374,6 @@ const styles = StyleSheet.create({
         borderRadius: 48,
         marginBottom: SPACING.md,
     },
-    googleBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#FCE8E6',
-        paddingHorizontal: SPACING.sm,
-        paddingVertical: 4,
-        borderRadius: BORDER_RADIUS.md,
-        marginTop: SPACING.sm,
-        gap: 4,
-    },
-    googleBadgeText: {
-        fontSize: TYPOGRAPHY.sizes.xs,
-        color: '#DB4437',
-        fontWeight: '600',
-    },
     displayName: {
         fontSize: TYPOGRAPHY.sizes.xl,
         fontWeight: '700',
@@ -469,41 +426,6 @@ const styles = StyleSheet.create({
         flex: 1,
         fontSize: TYPOGRAPHY.sizes.sm,
         color: COLORS.error,
-    },
-    inputGroup: {
-        marginBottom: SPACING.md,
-    },
-    label: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.xs,
-    },
-    inputWrapper: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: COLORS.surface,
-        borderWidth: 1,
-        borderColor: COLORS.surfaceAlt,
-        borderRadius: BORDER_RADIUS.md,
-        paddingHorizontal: SPACING.md,
-        height: 56,
-        ...SHADOWS.sm,
-    },
-    inputIcon: {
-        marginRight: SPACING.sm,
-    },
-    input: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textPrimary,
-        height: '100%',
-    },
-    inputDisabled: {
-        color: COLORS.textSecondary,
-    },
-    eyeIcon: {
-        marginLeft: SPACING.sm,
     },
     divider: {
         height: 1,

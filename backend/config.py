@@ -10,11 +10,9 @@ class Settings(BaseSettings):
     # ── Database ────────────────────────────────────────────────
     DATABASE_URL: str
 
-    # ── JWT ─────────────────────────────────────────────────────
-    JWT_SECRET_KEY: str
-    JWT_ALGORITHM: str = "HS256"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    # ── Clerk Auth ──────────────────────────────────────────────
+    CLERK_SECRET_KEY: str = ""
+    CLERK_PUBLISHABLE_KEY: str = ""
 
     # ── Model ───────────────────────────────────────────────────
     MODEL_PATH: str = "model/card_model_final.pt"
@@ -47,29 +45,13 @@ class Settings(BaseSettings):
     SCAN_RATE_LIMIT_PER_MINUTE: int = 30
     """Max scan requests per minute per IP (0 = unlimited)."""
 
-    # ── Email ───────────────────────────────────────────────────
-    RESEND_API_KEY: str = ""
-    SMTP_HOST: str = "localhost"
-    SMTP_PORT: int = 587
-    SMTP_USERNAME: str = ""
-    SMTP_PASSWORD: str = ""
-    SMTP_FROM_EMAIL: str = "noreply@pokeprice.app"
-    SMTP_USE_TLS: bool = True
-    EMAIL_BACKEND: str = "console"
-    """Email backend: 'resend' for Resend API, 'smtp' for real delivery, 'console' for development logging."""
-
-    # ── Password Reset ──────────────────────────────────────────
-    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
     FRONTEND_URL: str = "http://localhost:19006"
-    """Base URL of the frontend for constructing password reset links."""
+    """Base URL of the frontend."""
 
     APP_ENV: str = "development"
     APP_DEBUG: bool = False
     APP_TITLE: str = "PokéPrice API"
     APP_VERSION: str = "2.0.0"
-
-    # ── Auth Providers ──────────────────────────────────────────
-    GOOGLE_CLIENT_ID: str = "1083875997478-5e5qtee5ri9lruit7f0f6mkp9ji7n2hg.apps.googleusercontent.com"
 
     class Config:
         env_file = ".env"

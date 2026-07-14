@@ -11,11 +11,7 @@ Endpoints:
     POST /scan              Scan a card photo → classification + price
     GET  /scan/health       Check model & OCR status
     GET  /scan/model-info   Get loaded model metadata
-    POST /auth/register     User registration
-    POST /auth/login        User login
-    POST /auth/logout       User logout
-    POST /auth/refresh      Refresh access token
-    GET  /auth/me           Get current user profile
+    GET  /auth/me           Get current user profile (Requires Clerk Auth token)
 """
 
 import logging
@@ -32,8 +28,7 @@ from database import engine, Base
 from routes import auth_router, scan_router
 
 # ── Import all ORM models so Base.metadata.create_all finds them ─────
-import models.user   # noqa: F401 — registers User, TokenBlacklist
-import models.password_reset  # noqa: F401 — registers PasswordReset
+import models.user   # noqa: F401
 import models.card   # noqa: F401 — registers Card, Price, ScanLog
 
 # ──────────────────────────────────────────────────────────────────────

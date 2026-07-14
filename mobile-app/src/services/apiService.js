@@ -1,6 +1,11 @@
 // API Service for communicating with the ML backend
 import { API_BASE_URL, API_ENDPOINTS, TIMEOUTS } from '../utils/constants';
-import { getAccessToken } from './authService';
+
+let tokenProvider = null;
+
+export const setApiTokenProvider = (providerFn) => {
+    tokenProvider = providerFn;
+};
 
 /**
  * Scan a Pokémon card image and get pricing information.
@@ -135,16 +140,21 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
             xhr.timeout = TIMEOUTS.UPLOAD;
             xhr.setRequestHeader('Accept', 'application/json');
 
-            getAccessToken()
-                .then((token) => {
-                    if (token) {
-                        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+            const sendRequest = async () => {
+                try {
+                    if (tokenProvider) {
+                        const token = await tokenProvider();
+                        if (token) {
+                            xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+                        }
                     }
+                } catch (e) {
+                    console.warn('Failed to get clerk token:', e);
+                } finally {
                     xhr.send(formData);
-                })
-                .catch(() => {
-                    xhr.send(formData);
-                });
+                }
+            };
+            sendRequest();
         });
     } catch (error) {
         return {

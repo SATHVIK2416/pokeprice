@@ -37,3 +37,6 @@ training/runs/
 
 # User Uploads
 uploaded_image_*
+
+# Gemini Agent config & skills
+.agents/

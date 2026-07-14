@@ -17,14 +17,14 @@ import {
   ProcessingScreen,
   ResultsScreen,
   HistoryScreen,
-  ForgotPasswordScreen,
-  ResetPasswordScreen,
 } from './src/screens';
-import { restoreSession } from './src/store/authSlice';
-import { ClerkProvider } from '@clerk/clerk-expo';
+
+import { ClerkProvider, useAuth } from '@clerk/clerk-expo';
 import * as SecureStore from 'expo-secure-store';
+
 import { COLORS } from './src/utils/constants';
 import AnimatedSplashScreen from './src/components/AnimatedSplashScreen';
+import AuthTokenSync from './src/components/AuthTokenSync';
 
 const tokenCache = {
   async getToken(key) {
@@ -70,7 +70,8 @@ const screenOptions = {
  */
 function AppContent() {
   const dispatch = useDispatch();
-  const { isRestoringSession, isAuthenticated, isGuest } = useSelector((state) => state.auth);
+  const { isLoaded, isSignedIn } = useAuth();
+  const { isGuest } = useSelector((state) => state.auth);
   const [isAnimationFinished, setIsAnimationFinished] = useState(false);
 
   const onLayoutRootView = useCallback(async () => {
@@ -79,19 +80,14 @@ function AppContent() {
     await SplashScreen.hideAsync().catch(console.warn);
   }, []);
 
-  // Restore session on app launch
-  useEffect(() => {
-    dispatch(restoreSession());
-  }, [dispatch]);
-
   // Determine initial route based on auth state
-  const initialRoute = (isAuthenticated || isGuest) ? 'Home' : 'Login';
+  const initialRoute = (isSignedIn || isGuest) ? 'Home' : 'Login';
 
   // Show loading screen while checking session or finishing animation
-  if (isRestoringSession || !isAnimationFinished) {
+  if (!isLoaded || !isAnimationFinished) {
     return (
       <AnimatedSplashScreen 
-        isReady={!isRestoringSession} 
+        isReady={isLoaded} 
         onFinish={() => setIsAnimationFinished(true)} 
       />
     );
@@ -99,6 +95,7 @@ function AppContent() {
 
   return (
     <SafeAreaProvider>
+      <AuthTokenSync />
       <View style={{ flex: 1, backgroundColor: COLORS.background }} onLayout={onLayoutRootView}>
         <NavigationContainer onReady={() => console.log("Navigation Container Ready")}>
           {/* Explicitly set light status bar for contrast if needed, or stick to dark content */}
@@ -112,12 +109,6 @@ function AppContent() {
 
             {/* Register - New account screen */}
             <Stack.Screen name="Register" component={RegisterScreen} />
-
-            {/* Forgot Password screen */}
-            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
-
-            {/* Reset Password screen */}
-            <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
 
             {/* Home - Landing screen */}
             <Stack.Screen name="Home" component={HomeScreen} />
