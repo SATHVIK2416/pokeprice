@@ -23,10 +23,13 @@ import {
 
 import { ClerkProvider, useAuth } from '@clerk/clerk-expo';
 import * as SecureStore from 'expo-secure-store';
+import * as WebBrowser from 'expo-web-browser';
 
 import { COLORS } from './src/utils/constants';
 import AnimatedSplashScreen from './src/components/AnimatedSplashScreen';
 import AuthTokenSync from './src/components/AuthTokenSync';
+
+WebBrowser.maybeCompleteAuthSession();
 
 const tokenCache = {
   async getToken(key) {

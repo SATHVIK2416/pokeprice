@@ -5,6 +5,7 @@ import {
     StyleSheet,
     ActivityIndicator,
     View,
+    Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
@@ -30,6 +31,7 @@ const SocialOAuthButton = ({
         try {
             const redirectUrl = AuthSession.makeRedirectUri({
                 scheme: 'pokeprice',
+                path: 'oauth-native-callback',
             });
 
             const { createdSessionId, setActive, signUp, signIn } = await startOAuthFlow({
@@ -38,6 +40,7 @@ const SocialOAuthButton = ({
 
             if (createdSessionId && setActive) {
                 await setActive({ session: createdSessionId });
+                Alert.alert('Welcome to PokéPrice! 🎉', 'You have successfully signed in with Google.');
                 if (onSuccess) {
                     onSuccess(createdSessionId);
                 }
