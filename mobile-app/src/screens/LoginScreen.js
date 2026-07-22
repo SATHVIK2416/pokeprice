@@ -10,6 +10,7 @@ import {
     ActivityIndicator,
     Image,
     Animated,
+    Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -66,6 +67,7 @@ const LoginScreen = ({ navigation }) => {
             if (completeSignIn.status === 'complete') {
                 dispatch(clearGuestMode());
                 await setActive({ session: completeSignIn.createdSessionId });
+                Alert.alert('Welcome to PokéPrice! 🎉', 'You have successfully signed in.');
                 navigation.replace('Home');
             } else {
                 setError('Additional steps required for login');
