@@ -13,6 +13,8 @@ import {
   LoginScreen,
   RegisterScreen,
   ProfileScreen,
+  ForgotPasswordScreen,
+  ResetPasswordScreen,
   CameraScreen,
   ProcessingScreen,
   ResultsScreen,
@@ -46,7 +48,7 @@ const tokenCache = {
 const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
 
 if (!publishableKey) {
-  throw new Error('Missing EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY');
+  console.warn('Missing EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY in environment variables.');
 }
 
 // Keep the splash screen visible while we fetch resources
@@ -75,7 +77,6 @@ function AppContent() {
   const [isAnimationFinished, setIsAnimationFinished] = useState(false);
 
   const onLayoutRootView = useCallback(async () => {
-    console.log("App.js: Root Layout Ready, Hiding Splash Screen");
     await new Promise(resolve => setTimeout(resolve, 500)); // Small buffer
     await SplashScreen.hideAsync().catch(console.warn);
   }, []);
@@ -97,7 +98,7 @@ function AppContent() {
     <SafeAreaProvider>
       <AuthTokenSync />
       <View style={{ flex: 1, backgroundColor: COLORS.background }} onLayout={onLayoutRootView}>
-        <NavigationContainer onReady={() => console.log("Navigation Container Ready")}>
+        <NavigationContainer>
           {/* Explicitly set light status bar for contrast if needed, or stick to dark content */}
           <StatusBar style="dark" />
           <Stack.Navigator
@@ -109,6 +110,10 @@ function AppContent() {
 
             {/* Register - New account screen */}
             <Stack.Screen name="Register" component={RegisterScreen} />
+
+            {/* Password Reset Screens */}
+            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+            <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
 
             {/* Home - Landing screen */}
             <Stack.Screen name="Home" component={HomeScreen} />
@@ -158,10 +163,8 @@ function AppContent() {
  * Main App component with navigation and Redux store
  */
 export default function App() {
-  console.log("App.js: Full App Rendering...");
-
   return (
-    <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
+    <ClerkProvider publishableKey={publishableKey || ''} tokenCache={tokenCache}>
       <Provider store={store}>
         <AppContent />
       </Provider>

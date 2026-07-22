@@ -14,11 +14,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { forgotPassword } from '../services/authService';
+import { useSignIn } from '@clerk/clerk-expo';
 import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ForgotPasswordScreen = ({ navigation }) => {
+    const { isLoaded, signIn } = useSignIn();
     const [email, setEmail] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
@@ -63,22 +64,20 @@ const ForgotPasswordScreen = ({ navigation }) => {
             setError('Please enter your email address');
             return;
         }
+        if (!isLoaded) return;
         
         setIsLoading(true);
         setError('');
         
-        const result = await forgotPassword(email.trim());
-        
-        setIsLoading(false);
-        
-        if (result.success) {
-            if (result.email_registered === false) {
-                setError('No account found with this email. Please check for typos or register a new account.');
-                return;
-            }
+        try {
+            await signIn.create({
+                strategy: 'reset_password_email_code',
+                identifier: email.trim(),
+            });
+
             Alert.alert(
-                'Reset Token Sent',
-                result.message || 'If an account with that email exists, a password reset link has been sent.',
+                'Reset Code Sent',
+                'A password reset code has been sent to your email.',
                 [
                     { 
                         text: 'OK', 
@@ -86,8 +85,11 @@ const ForgotPasswordScreen = ({ navigation }) => {
                     }
                 ]
             );
-        } else {
-            setError(result.error || 'Failed to request password reset');
+        } catch (err) {
+            console.error('Forgot Password Error:', err);
+            setError(err?.errors?.[0]?.message || err?.message || 'Failed to request password reset');
+        } finally {
+            setIsLoading(false);
         }
     };
 

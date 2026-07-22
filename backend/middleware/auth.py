@@ -56,7 +56,7 @@ async def get_current_user(
         # Lazily create user if they don't exist in our DB yet
         # Fetching basic info from Clerk to populate the local DB record
         try:
-            clerk_user = clerk.users.get(clerk_id)
+            clerk_user = clerk.users.get(user_id=clerk_id)
             email = clerk_user.email_addresses[0].email_address if clerk_user.email_addresses else None
             display_name = clerk_user.first_name if clerk_user.first_name else clerk_user.username
             avatar_url = clerk_user.image_url

@@ -16,9 +16,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import { useDispatch } from 'react-redux';
+import { clearGuestMode } from '../store/authSlice';
 import { useAuth, useUser } from '@clerk/clerk-expo';
 
 const ProfileScreen = ({ navigation }) => {
+    const dispatch = useDispatch();
     const { signOut } = useAuth();
     const { user } = useUser();
 
@@ -126,6 +129,7 @@ const ProfileScreen = ({ navigation }) => {
                     text: 'Logout',
                     style: 'destructive',
                     onPress: async () => {
+                        dispatch(clearGuestMode());
                         await signOut();
                         navigation.replace('Login');
                     },
@@ -145,6 +149,7 @@ const ProfileScreen = ({ navigation }) => {
                     style: 'destructive',
                     onPress: async () => {
                         try {
+                            dispatch(clearGuestMode());
                             await user?.delete();
                             navigation.replace('Login');
                         } catch (e) {

@@ -15,11 +15,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { AnimatedInput } from '../components';
+import { useDispatch } from 'react-redux';
+import { clearGuestMode } from '../store/authSlice';
+import { AnimatedInput, SocialOAuthButton } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 import { useSignUp } from '@clerk/clerk-expo';
 
 const RegisterScreen = ({ navigation }) => {
+    const dispatch = useDispatch();
     const { isLoaded, signUp, setActive } = useSignUp();
 
     const [email, setEmail] = useState('');
@@ -86,6 +89,7 @@ const RegisterScreen = ({ navigation }) => {
             });
 
             if (completeSignUp.status === 'complete') {
+                dispatch(clearGuestMode());
                 await setActive({ session: completeSignUp.createdSessionId });
                 navigation.replace('Home');
             } else {
@@ -193,13 +197,32 @@ const RegisterScreen = ({ navigation }) => {
                         </TouchableOpacity>
 
                         {!pendingVerification && (
-                            /* Login Link */
-                            <View style={styles.loginContainer}>
-                                <Text style={styles.loginText}>Already have an account? </Text>
-                                <TouchableOpacity onPress={() => navigation.navigate('Login')}>
-                                    <Text style={styles.loginLink}>Login</Text>
-                                </TouchableOpacity>
-                            </View>
+                            <>
+                                {/* Divider */}
+                                <View style={styles.dividerContainer}>
+                                    <View style={styles.dividerLine} />
+                                    <Text style={styles.dividerText}>OR</Text>
+                                    <View style={styles.dividerLine} />
+                                </View>
+
+                                {/* Google Sign Up */}
+                                <SocialOAuthButton
+                                    label="Sign up with Google"
+                                    onSuccess={() => {
+                                        dispatch(clearGuestMode());
+                                        navigation.replace('Home');
+                                    }}
+                                    onError={(errMessage) => setError(errMessage)}
+                                />
+
+                                {/* Login Link */}
+                                <View style={styles.loginContainer}>
+                                    <Text style={styles.loginText}>Already have an account? </Text>
+                                    <TouchableOpacity onPress={() => navigation.navigate('Login')}>
+                                        <Text style={styles.loginLink}>Login</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </>
                         )}
                     </View>
                 </ScrollView>
@@ -281,10 +304,27 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: COLORS.textInverse,
     },
+    dividerContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: SPACING.md,
+    },
+    dividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: COLORS.border,
+    },
+    dividerText: {
+        marginHorizontal: SPACING.md,
+        fontSize: TYPOGRAPHY.sizes.sm,
+        fontWeight: '600',
+        color: COLORS.textTertiary,
+    },
     loginContainer: {
         flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'center',
+        marginTop: SPACING.lg,
     },
     loginText: {
         fontSize: TYPOGRAPHY.sizes.md,

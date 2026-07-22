@@ -15,8 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useDispatch } from 'react-redux';
-import { setGuestMode } from '../store/authSlice';
-import { AnimatedInput } from '../components';
+import { setGuestMode, clearGuestMode } from '../store/authSlice';
+import { AnimatedInput, SocialOAuthButton } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 import { useSignIn } from '@clerk/clerk-expo';
 
@@ -64,6 +64,7 @@ const LoginScreen = ({ navigation }) => {
             });
 
             if (completeSignIn.status === 'complete') {
+                dispatch(clearGuestMode());
                 await setActive({ session: completeSignIn.createdSessionId });
                 navigation.replace('Home');
             } else {
@@ -128,9 +129,15 @@ const LoginScreen = ({ navigation }) => {
                         isPassword={true}
                     />
 
+                    {/* Forgot Password Link */}
+                    <TouchableOpacity
+                        style={styles.forgotPassword}
+                        onPress={() => navigation.navigate('ForgotPassword')}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+                    </TouchableOpacity>
 
-
-                    {/* Action Buttons */}
                     <TouchableOpacity
                         onPress={handleLogin}
                         onPressIn={handleLoginPressIn}
@@ -153,6 +160,23 @@ const LoginScreen = ({ navigation }) => {
                             </LinearGradient>
                         </Animated.View>
                     </TouchableOpacity>
+
+                    {/* Divider */}
+                    <View style={styles.dividerContainer}>
+                        <View style={styles.dividerLine} />
+                        <Text style={styles.dividerText}>OR</Text>
+                        <View style={styles.dividerLine} />
+                    </View>
+
+                    {/* Google OAuth Button */}
+                    <SocialOAuthButton
+                        label="Sign in with Google"
+                        onSuccess={() => {
+                            dispatch(clearGuestMode());
+                            navigation.replace('Home');
+                        }}
+                        onError={(errMessage) => setError(errMessage)}
+                    />
 
                     <TouchableOpacity style={styles.secondaryButton} onPress={handleSkip}>
                         <Text style={styles.secondaryButtonText}>Continue as Guest</Text>
@@ -248,10 +272,27 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: COLORS.textInverse,
     },
+    dividerContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: SPACING.md,
+    },
+    dividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: COLORS.border,
+    },
+    dividerText: {
+        marginHorizontal: SPACING.md,
+        fontSize: TYPOGRAPHY.sizes.sm,
+        fontWeight: '600',
+        color: COLORS.textTertiary,
+    },
     secondaryButton: {
         paddingVertical: SPACING.sm,
         alignItems: 'center',
-        marginBottom: SPACING.xl,
+        marginTop: SPACING.xs,
+        marginBottom: SPACING.lg,
     },
     secondaryButtonText: {
         fontSize: TYPOGRAPHY.sizes.md,

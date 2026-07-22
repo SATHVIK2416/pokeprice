@@ -14,11 +14,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { resetPassword, forgotPassword } from '../services/authService';
+import { useSignIn } from '@clerk/clerk-expo';
+import { useDispatch } from 'react-redux';
+import { clearGuestMode } from '../store/authSlice';
 import { AnimatedInput } from '../components';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ResetPasswordScreen = ({ navigation, route }) => {
+    const dispatch = useDispatch();
+    const { isLoaded, signIn, setActive } = useSignIn();
     const { email } = route.params || {};
     const [token, setToken] = useState('');
     const [newPassword, setNewPassword] = useState('');
@@ -88,18 +92,22 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     };
 
     const handleResendCode = async () => {
-        if (!email) return;
+        if (!email || !isLoaded) return;
         setIsResending(true);
         setError('');
         
-        const result = await forgotPassword(email);
-        setIsResending(false);
-        
-        if (result.success) {
+        try {
+            await signIn.create({
+                strategy: 'reset_password_email_code',
+                identifier: email,
+            });
             setCooldown(60);
             Alert.alert('Code Sent', 'A new reset code has been sent to your email.');
-        } else {
-            setError(result.error || 'Failed to resend code.');
+        } catch (err) {
+            console.error('Resend Code Error:', err);
+            setError(err?.errors?.[0]?.message || err?.message || 'Failed to resend code.');
+        } finally {
+            setIsResending(false);
         }
     };
 
@@ -108,27 +116,39 @@ const ResetPasswordScreen = ({ navigation, route }) => {
             setError('Please enter both the reset token and your new password');
             return;
         }
+        if (!isLoaded) return;
 
         setIsLoading(true);
         setError('');
 
-        const result = await resetPassword(token.trim(), email, newPassword);
+        try {
+            const result = await signIn.attemptFirstFactor({
+                strategy: 'reset_password_email_code',
+                code: token.trim(),
+                password: newPassword,
+            });
 
-        setIsLoading(false);
-
-        if (result.success) {
-            Alert.alert(
-                'Success',
-                result.message || 'Your password has been reset successfully. You can now log in.',
-                [
-                    { 
-                        text: 'Login', 
-                        onPress: () => navigation.navigate('Login') 
-                    }
-                ]
-            );
-        } else {
-            setError(result.error || 'Failed to reset password');
+            if (result.status === 'complete') {
+                dispatch(clearGuestMode());
+                await setActive({ session: result.createdSessionId });
+                Alert.alert(
+                    'Success',
+                    'Your password has been reset successfully. You are now logged in.',
+                    [
+                        { 
+                            text: 'OK', 
+                            onPress: () => navigation.replace('Home') 
+                        }
+                    ]
+                );
+            } else {
+                setError('Password reset incomplete. Please try again.');
+            }
+        } catch (err) {
+            console.error('Reset Password Error:', err);
+            setError(err?.errors?.[0]?.message || err?.message || 'Failed to reset password');
+        } finally {
+            setIsLoading(false);
         }
     };
 

@@ -12,8 +12,12 @@ const authSlice = createSlice({
         setGuestMode: (state) => {
             state.isGuest = true;
         },
+        clearGuestMode: (state) => {
+            state.isGuest = false;
+        },
     },
 });
 
-export const { setGuestMode } = authSlice.actions;
+export const { setGuestMode, clearGuestMode } = authSlice.actions;
 export default authSlice.reducer;
+
