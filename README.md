@@ -170,6 +170,15 @@ We welcome contributions from the community! To contribute to PokePrice:
 
 Please make sure to update tests as appropriate and adhere to the existing coding styles.
 
+---
+
+## License
+
+This project is licensed under the **Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)**. 
+You are free to use, modify, and share this code for personal or educational purposes, but **you may not use this software for any commercial purpose (to make money)**. 
+
+See the [LICENSE](./LICENSE) file for more details.
+
 
 <div align="center">
   <p>Built by the PokePrice Team</p>
