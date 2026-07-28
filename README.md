@@ -15,7 +15,7 @@
 
 <br />
 
-## 📖 Overview
+## Overview
 
 **PokePrice** is an end-to-end, full-stack application designed to seamlessly identify, authenticate, and value Pokémon Trading Card Game (TCG) cards in real-time. By leveraging state-of-the-art computer vision (CV) and custom-trained machine learning (ML) models, PokePrice empowers collectors to instantly digitize and appraise their collections using nothing but a smartphone camera.
 
@@ -23,18 +23,18 @@ The system is composed of an intuitive **React Native mobile app** and a powerfu
 
 ---
 
-## ✨ Key Features
+## Key Features
 
-- **📸 Real-Time Card Scanning**: Instantaneous capture and localization using OpenCV to extract cards from any background.
-- **🧠 Advanced ML Classification**: Custom-trained PyTorch ConvNeXt V2 Tiny model for highly accurate, lightning-fast card identification.
-- **🔍 OCR Verification**: Secondary validation via EasyOCR to confirm card set numbers and names, drastically reducing false positives.
-- **💸 Live Market Valuations**: Integrates with the Pokémon TCG API and TCGdex to pull up-to-the-minute market pricing data.
-- **🔒 Secure Authentication**: Robust user authentication and session management powered by Clerk.
-- **📱 Cross-Platform Mobile**: Beautiful, responsive, and native-feeling mobile experience built with Expo and React Native.
+- **Real-Time Card Scanning**: Instantaneous capture and localization using OpenCV to extract cards from any background.
+- **Advanced ML Classification**: Custom-trained PyTorch ConvNeXt V2 Tiny model for highly accurate, lightning-fast card identification.
+- **OCR Verification**: Secondary validation via EasyOCR to confirm card set numbers and names, drastically reducing false positives.
+- **Live Market Valuations**: Integrates with the Pokémon TCG API and TCGdex to pull up-to-the-minute market pricing data.
+- **Secure Authentication**: Robust user authentication and session management powered by Clerk.
+- **Cross-Platform Mobile**: Beautiful, responsive, and native-feeling mobile experience built with Expo and React Native.
 
 ---
 
-## 🏗️ Architecture & Tech Stack
+## Architecture & Tech Stack
 
 PokePrice utilizes a modern, decoupled architecture:
 
@@ -56,7 +56,7 @@ PokePrice utilizes a modern, decoupled architecture:
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 Follow these steps to set up the PokePrice environment locally.
 
@@ -105,7 +105,7 @@ npm start
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
 Both the frontend and backend require specific environment variables to function properly.
 
@@ -126,7 +126,7 @@ EXPO_PUBLIC_API_URL=http://localhost:8000
 
 ---
 
-## 💻 Usage Examples
+## Usage Examples
 
 ### Using the API directly (Python Example)
 If you want to bypass the mobile app and test the backend scanning engine directly:
@@ -154,7 +154,7 @@ print(response.json())
 
 ---
 
-## 🤝 Contributing
+## Contributing
 
 We welcome contributions from the community! To contribute to PokePrice:
 
@@ -168,11 +168,11 @@ Please make sure to update tests as appropriate and adhere to the existing codin
 
 ---
 
-## 📄 Further Reading
+## Further Reading
 * [Architecture Optimization Plan](./Architecture%20Optimization%20Plan.md)
 * [Clerk Authentication Changes](./clerk_changes.md)
 * [Dataset Analysis](./dataset_analysis.md)
 
 <div align="center">
-  <p>Built with ❤️ by the PokePrice Team</p>
+  <p>Built by the PokePrice Team</p>
 </div>
