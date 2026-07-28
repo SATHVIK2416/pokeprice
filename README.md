@@ -38,6 +38,10 @@ The system is composed of an intuitive **React Native mobile app** and a powerfu
 
 PokePrice utilizes a modern, decoupled architecture:
 
+<div align="center">
+  <img src="./architecture.png" alt="PokePrice Architecture Diagram" width="800" />
+</div>
+
 ### Mobile Application (`/mobile-app`)
 * **Framework**: React Native & Expo (SDK 52)
 * **State & Navigation**: Redux Toolkit & React Navigation
@@ -166,12 +170,6 @@ We welcome contributions from the community! To contribute to PokePrice:
 
 Please make sure to update tests as appropriate and adhere to the existing coding styles.
 
----
-
-## Further Reading
-* [Architecture Optimization Plan](./Architecture%20Optimization%20Plan.md)
-* [Clerk Authentication Changes](./clerk_changes.md)
-* [Dataset Analysis](./dataset_analysis.md)
 
 <div align="center">
   <p>Built by the PokePrice Team</p>
