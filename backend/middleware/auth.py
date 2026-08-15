@@ -1,4 +1,5 @@
 """FastAPI dependency for JWT authentication using Clerk on protected routes."""
+import logging
 import os
 from fastapi import Request, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -8,6 +9,8 @@ from clerk_backend_api.security.types import AuthenticateRequestOptions
 from config import get_settings
 from database import get_db
 from models.user import User
+
+logger = logging.getLogger(__name__)
 
 
 def get_clerk_client() -> Clerk:
@@ -25,13 +28,15 @@ async def get_current_user(
     clerk = get_clerk_client()
     try:
         request_state = clerk.authenticate_request(
-            request, 
+            request,
             AuthenticateRequestOptions()
         )
     except Exception as e:
+        # Log the real error server-side; never leak internals to the client.
+        logger.error("Clerk token validation error: %s", e)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Token validation error: {str(e)}",
+            detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

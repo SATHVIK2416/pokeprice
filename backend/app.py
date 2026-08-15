@@ -74,12 +74,32 @@ async def lifespan(app: FastAPI):
 # FastAPI app
 # ──────────────────────────────────────────────────────────────────────
 
+_is_prod = settings.APP_ENV.lower() in ("production", "prod")
+
 app = FastAPI(
     title=settings.APP_TITLE,
     version=settings.APP_VERSION,
     description=__doc__,
     lifespan=lifespan,
+    # OpenAPI/docs are an attack-surface map — disable outside development.
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
 )
+
+
+# ── Security headers ─────────────────────────────────────────────────
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if _is_prod:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 # ── CORS ─────────────────────────────────────────────────────────────
 app.add_middleware(
@@ -101,6 +121,8 @@ app.include_router(scan_router)
 
 @app.get("/")
 def root():
+    if _is_prod:
+        return {"name": settings.APP_TITLE, "status": "running"}
     return {
         "name": settings.APP_TITLE,
         "version": settings.APP_VERSION,

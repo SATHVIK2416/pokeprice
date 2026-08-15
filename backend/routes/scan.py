@@ -7,11 +7,12 @@ from typing import Optional
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from database import get_db
-from middleware.auth import get_optional_user
+from middleware.auth import get_current_user, get_optional_user
+from middleware.rate_limiter import rate_limit_scan
 from models.card import ScanLog
 from models.user import User
 from schemas.card import (
@@ -28,6 +29,17 @@ from services.pipeline import ScanPipeline
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/scan", tags=["Scanning"])
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+"""Hard cap on uploaded scan images (guards against memory DoS)."""
+
+_IMAGE_MAGIC_PREFIXES = (
+    b"\xff\xd8\xff",      # JPEG
+    b"\x89PNG\r\n\x1a\n",  # PNG
+    b"BM",                # BMP
+    b"GIF87a", b"GIF89a",  # GIF
+    b"II*\x00", b"MM\x00*",  # TIFF
+)
 
 # ──────────────────────────────────────────────────────────────────────
 # Global pipeline instance (initialised lazily)
@@ -86,7 +98,7 @@ def health_check():
 # ──────────────────────────────────────────────────────────────────────
 
 @router.get("/model-info", response_model=ModelInfoResponse)
-def model_info():
+def model_info(current_user: User = Depends(get_current_user)):
     """Return information about the loaded classification model."""
     pipeline = get_pipeline()
     classifier = pipeline.classifier
@@ -107,8 +119,9 @@ def model_info():
 # POST /scan
 # ──────────────────────────────────────────────────────────────────────
 
-@router.post("", response_model=ScanResponse)
+@router.post("", response_model=ScanResponse, dependencies=[Depends(rate_limit_scan)])
 async def scan_card(
+    request: Request,
     file: UploadFile = File(..., description="Card photo (JPEG/PNG)"),
     top_k: int = Query(default=5, ge=1, le=20, description="Top-K predictions"),
     include_price: bool = Query(default=True, description="Fetch market price"),
@@ -127,6 +140,14 @@ async def scan_card(
 
     Returns the resolved card identity, confidence, OCR data, and price.
     """
+    # ── Enforce upload size cap before reading the body ────────
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Max size is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+        )
+
     # ── Validate file type ──────────────────────────────────────
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
@@ -136,17 +157,30 @@ async def scan_card(
 
     # ── Read image bytes ────────────────────────────────────────
     try:
-        contents = await file.read()
-    except Exception as exc:
+        contents = await file.read(MAX_UPLOAD_BYTES + 1)
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to read uploaded file: {exc}",
+            detail="Failed to read uploaded file",
         )
 
     if len(contents) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded file is empty",
+        )
+
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Max size is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+        )
+
+    # ── Verify magic bytes (declared Content-Type is spoofable) ─
+    if not contents.startswith(_IMAGE_MAGIC_PREFIXES):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File content is not a valid image.",
         )
 
     # ── Decode image ────────────────────────────────────────────

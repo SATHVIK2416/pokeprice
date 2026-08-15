@@ -1,7 +1,10 @@
 // Constants and configuration for the PokéPrice app
 
 // API Configuration
-export const API_BASE_URL = 'http://10.0.2.2:8000'; // Android Emulator Localhost
+// Set EXPO_PUBLIC_API_URL (e.g. https://api.example.com) for production builds;
+// defaults to the Android emulator host loopback for local development.
+export const API_BASE_URL =
+    process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000';
 export const API_ENDPOINTS = {
     SCAN: '/scan',
     // Auth endpoints
