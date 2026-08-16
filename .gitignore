@@ -3,6 +3,8 @@
 .vscode/
 .idea/
 .codewhale/
+.zcode/
+@zcode
 *.log
 
 # Python

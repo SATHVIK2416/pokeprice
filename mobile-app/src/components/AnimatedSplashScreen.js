@@ -77,7 +77,7 @@ const AnimatedSplashScreen = ({ isReady, onFinish }) => {
   return (
     <Animated.View style={[styles.container, { opacity: opacityAnim }]}>
       <LinearGradient
-        colors={['#FFFFFF', '#F1F5F9']}
+        colors={[COLORS.surface, COLORS.surfaceAlt]}
         style={StyleSheet.absoluteFill}
       />
       <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: translateYAnim }, { rotate: spin }], alignItems: 'center' }}>

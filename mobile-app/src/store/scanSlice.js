@@ -50,7 +50,6 @@ const initialState = {
 
     // Camera state
     cameraReady: false,
-    flashMode: 'off', // off, on, auto
 };
 
 const scanSlice = createSlice({
@@ -78,13 +77,6 @@ const scanSlice = createSlice({
         // Set camera ready state
         setCameraReady: (state, action) => {
             state.cameraReady = action.payload;
-        },
-
-        // Toggle flash mode
-        toggleFlash: (state) => {
-            const modes = ['off', 'on', 'auto'];
-            const currentIndex = modes.indexOf(state.flashMode);
-            state.flashMode = modes[(currentIndex + 1) % modes.length];
         },
 
         // Reset scan state
@@ -125,7 +117,6 @@ export const {
     setStatus,
     setUploadProgress,
     setCameraReady,
-    toggleFlash,
     resetScan,
     clearError,
 } = scanSlice.actions;

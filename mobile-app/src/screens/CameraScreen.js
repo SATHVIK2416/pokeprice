@@ -2,23 +2,27 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
     View,
-    Text,
     StyleSheet,
     TouchableOpacity,
     Alert,
     Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
-import { setCurrentImage, toggleFlash, setCameraReady } from '../store/scanSlice';
+import { setCurrentImage, setCameraReady } from '../store/scanSlice';
 import { CardOverlay, ScanButton } from '../components';
-import { COLORS, SPACING, BORDER_RADIUS } from '../utils/constants';
+import { EmptyState } from '../components/ui';
+import { useHaptics } from '../hooks/useHaptics';
+import { COLORS, SPACING } from '../utils/constants';
 
 const CameraScreen = ({ navigation }) => {
     const dispatch = useDispatch();
-    const { flashMode, cameraReady } = useSelector((state) => state.scan);
+    const haptics = useHaptics();
+    const { cameraReady } = useSelector((state) => state.scan);
     const cameraRef = useRef(null);
     const [permission, requestPermission] = useCameraPermissions();
     const [isCapturing, setIsCapturing] = useState(false);
@@ -38,6 +42,7 @@ const CameraScreen = ({ navigation }) => {
     const handleCapture = async () => {
         if (!cameraRef.current || isCapturing || !cameraReady) return;
 
+        haptics.medium();
         setIsCapturing(true);
 
         try {
@@ -50,6 +55,7 @@ const CameraScreen = ({ navigation }) => {
             navigation.navigate('Processing');
         } catch (error) {
             console.error('Capture error:', error);
+            haptics.error();
             Alert.alert('Error', 'Failed to capture photo. Please try again.');
         } finally {
             setIsCapturing(false);
@@ -76,6 +82,7 @@ const CameraScreen = ({ navigation }) => {
     };
 
     const handleToggleFlash = () => {
+        haptics.selection();
         setTorchEnabled(!torchEnabled);
     };
 
@@ -83,29 +90,25 @@ const CameraScreen = ({ navigation }) => {
         navigation.goBack();
     };
 
-    // Flash icon based on torch state
-    const getFlashIcon = () => {
-        return torchEnabled ? 'flash' : 'flash-off';
-    };
-
     // Permission not granted
     if (!permission?.granted) {
         return (
-            <View style={styles.permissionContainer}>
-                <Ionicons name="camera-outline" size={64} color={COLORS.textSecondary} />
-                <Text style={styles.permissionTitle}>Camera Access Required</Text>
-                <Text style={styles.permissionText}>
-                    We need camera access to scan your Pokémon cards
-                </Text>
-                <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-                    <Text style={styles.permissionButtonText}>Grant Permission</Text>
-                </TouchableOpacity>
-            </View>
+            <SafeAreaView style={styles.permissionContainer} edges={['top', 'bottom']}>
+                <EmptyState
+                    icon="camera-outline"
+                    title="Camera Access Required"
+                    subtitle="We need camera access to scan your Pokémon cards"
+                    actionLabel="Grant Permission"
+                    onAction={requestPermission}
+                />
+            </SafeAreaView>
         );
     }
 
     return (
         <View style={styles.container}>
+            <StatusBar style="light" />
+
             {/* Camera preview */}
             <CameraView
                 ref={cameraRef}
@@ -116,25 +119,50 @@ const CameraScreen = ({ navigation }) => {
             />
 
             {/* Card alignment overlay */}
-            <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-                <CardOverlay />
+            <CardOverlay />
 
+            {/* Controls overlay: top bar + bottom bar */}
+            <SafeAreaView
+                style={styles.controlsOverlay}
+                pointerEvents="box-none"
+                edges={['top', 'bottom']}
+            >
                 {/* Top controls */}
-                <View style={styles.topControls}>
-                    <TouchableOpacity style={styles.controlButton} onPress={handleGoBack}>
-                        <Ionicons name="close" size={28} color={COLORS.textInverse} />
+                <View style={styles.topControls} pointerEvents="box-none">
+                    <TouchableOpacity
+                        style={styles.controlButton}
+                        onPress={handleGoBack}
+                        accessibilityLabel="Close camera"
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                        <Ionicons name="close" size={26} color={COLORS.textInverse} />
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.controlButton} onPress={handleToggleFlash}>
-                        <Ionicons name={getFlashIcon()} size={24} color={COLORS.textInverse} />
+                    <TouchableOpacity
+                        style={[styles.controlButton, torchEnabled && styles.controlButtonActive]}
+                        onPress={handleToggleFlash}
+                        accessibilityLabel={torchEnabled ? 'Turn off flash' : 'Turn on flash'}
+                        accessibilityState={{ expanded: torchEnabled }}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                        <Ionicons
+                            name={torchEnabled ? 'flash' : 'flash-off'}
+                            size={22}
+                            color={COLORS.textInverse}
+                        />
                     </TouchableOpacity>
                 </View>
 
                 {/* Bottom controls */}
-                <View style={styles.bottomControls}>
+                <View style={styles.bottomControls} pointerEvents="box-none">
                     {/* Gallery button */}
-                    <TouchableOpacity style={styles.sideButton} onPress={handlePickImage}>
-                        <Ionicons name="images" size={28} color={COLORS.textInverse} />
+                    <TouchableOpacity
+                        style={styles.sideButton}
+                        onPress={handlePickImage}
+                        accessibilityLabel="Pick image from gallery"
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                        <Ionicons name="images" size={24} color={COLORS.textInverse} />
                     </TouchableOpacity>
 
                     {/* Capture button */}
@@ -144,10 +172,10 @@ const CameraScreen = ({ navigation }) => {
                         size={72}
                     />
 
-                    {/* Placeholder for symmetry */}
-                    <View style={styles.sideButton} />
+                    {/* Spacer for symmetry */}
+                    <View style={styles.sideButtonSpacer} pointerEvents="none" />
                 </View>
-            </View>
+            </SafeAreaView>
         </View>
     );
 };
@@ -158,74 +186,56 @@ const styles = StyleSheet.create({
         backgroundColor: '#000',
     },
     camera: {
-        flex: 1,
+        ...StyleSheet.absoluteFillObject,
     },
     permissionContainer: {
         flex: 1,
         backgroundColor: COLORS.background,
-        alignItems: 'center',
         justifyContent: 'center',
-        padding: SPACING.xl,
+        padding: SPACING.lg,
     },
-    permissionTitle: {
-        fontSize: 20,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-        marginTop: SPACING.lg,
-        marginBottom: SPACING.sm,
-    },
-    permissionText: {
-        fontSize: 16,
-        color: COLORS.textSecondary,
-        textAlign: 'center',
-        marginBottom: SPACING.xl,
-    },
-    permissionButton: {
-        backgroundColor: COLORS.primary,
-        paddingHorizontal: SPACING.xl,
-        paddingVertical: SPACING.md,
-        borderRadius: BORDER_RADIUS.round,
-    },
-    permissionButtonText: {
-        fontSize: 16,
-        fontWeight: '600',
-        color: COLORS.textInverse,
+    controlsOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        justifyContent: 'space-between',
     },
     topControls: {
-        position: 'absolute',
-        top: 60,
-        left: 0,
-        right: 0,
         flexDirection: 'row',
         justifyContent: 'space-between',
+        alignItems: 'center',
         paddingHorizontal: SPACING.lg,
+        paddingTop: Platform.OS === 'android' ? SPACING.md : SPACING.xs,
     },
     controlButton: {
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: 'rgba(0, 0, 0, 0.4)',
+        backgroundColor: 'rgba(0, 0, 0, 0.45)',
         alignItems: 'center',
         justifyContent: 'center',
     },
+    controlButtonActive: {
+        backgroundColor: COLORS.primary,
+    },
     bottomControls: {
-        position: 'absolute',
-        bottom: 60,
-        left: 0,
-        right: 0,
         flexDirection: 'row',
-        justifyContent: 'space-around',
+        justifyContent: 'space-between',
         alignItems: 'center',
-        paddingHorizontal: SPACING.xl,
+        paddingHorizontal: SPACING.xxl,
+        paddingBottom: Platform.OS === 'android' ? SPACING.xl : SPACING.md,
     },
     sideButton: {
         width: 56,
         height: 56,
         borderRadius: 28,
-        backgroundColor: 'rgba(0, 0, 0, 0.4)',
+        backgroundColor: 'rgba(0, 0, 0, 0.45)',
         alignItems: 'center',
         justifyContent: 'center',
+    },
+    sideButtonSpacer: {
+        width: 56,
+        height: 56,
     },
 });
 
 export default CameraScreen;
+

@@ -1,27 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    KeyboardAvoidingView,
-    Platform,
-    ActivityIndicator,
-    Alert,
-    Image,
-    Animated,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+// Reset Password Screen - Enter emailed code + new password
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, Image, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
 import { useSignIn } from '@clerk/clerk-expo';
 import { useDispatch } from 'react-redux';
 import { clearGuestMode } from '../store/authSlice';
 import { AnimatedInput } from '../components';
+import { Screen, ScreenHeader, AppButton, ErrorBanner, useToast } from '../components/ui';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const ResetPasswordScreen = ({ navigation, route }) => {
     const dispatch = useDispatch();
+    const toast = useToast();
     const { isLoaded, signIn, setActive } = useSignIn();
     const { email } = route.params || {};
     const [token, setToken] = useState('');
@@ -31,10 +20,6 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     const [error, setError] = useState('');
     const [cooldown, setCooldown] = useState(60);
 
-    const resetScaleAnim = useRef(new Animated.Value(1)).current;
-    const resendScaleAnim = useRef(new Animated.Value(1)).current;
-    const backScaleAnim = useRef(new Animated.Value(1)).current;
-
     useEffect(() => {
         let timer;
         if (cooldown > 0) {
@@ -43,66 +28,18 @@ const ResetPasswordScreen = ({ navigation, route }) => {
         return () => clearTimeout(timer);
     }, [cooldown]);
 
-    const handleResetPressIn = () => {
-        Animated.spring(resetScaleAnim, {
-            toValue: 0.95,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleResetPressOut = () => {
-        Animated.spring(resetScaleAnim, {
-            toValue: 1,
-            friction: 4,
-            tension: 40,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleResendPressIn = () => {
-        Animated.spring(resendScaleAnim, {
-            toValue: 0.95,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleResendPressOut = () => {
-        Animated.spring(resendScaleAnim, {
-            toValue: 1,
-            friction: 4,
-            tension: 40,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleBackPressIn = () => {
-        Animated.spring(backScaleAnim, {
-            toValue: 0.85,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleBackPressOut = () => {
-        Animated.spring(backScaleAnim, {
-            toValue: 1,
-            friction: 4,
-            tension: 40,
-            useNativeDriver: true,
-        }).start();
-    };
-
     const handleResendCode = async () => {
         if (!email || !isLoaded) return;
         setIsResending(true);
         setError('');
-        
+
         try {
             await signIn.create({
                 strategy: 'reset_password_email_code',
                 identifier: email,
             });
             setCooldown(60);
-            Alert.alert('Code Sent', 'A new reset code has been sent to your email.');
+            toast('New code sent', 'success');
         } catch (err) {
             console.error('Resend Code Error:', err);
             setError(err?.errors?.[0]?.message || err?.message || 'Failed to resend code.');
@@ -113,7 +50,7 @@ const ResetPasswordScreen = ({ navigation, route }) => {
 
     const handleResetPassword = async () => {
         if (!token.trim() || !newPassword.trim()) {
-            setError('Please enter both the reset token and your new password');
+            setError('Please enter both the reset code and your new password');
             return;
         }
         if (!isLoaded) return;
@@ -131,16 +68,8 @@ const ResetPasswordScreen = ({ navigation, route }) => {
             if (result.status === 'complete') {
                 dispatch(clearGuestMode());
                 await setActive({ session: result.createdSessionId });
-                Alert.alert(
-                    'Success',
-                    'Your password has been reset successfully. You are now logged in.',
-                    [
-                        { 
-                            text: 'OK', 
-                            onPress: () => navigation.replace('Home') 
-                        }
-                    ]
-                );
+                toast('Password reset successfully', 'success');
+                navigation.replace('Main');
             } else {
                 setError('Password reset incomplete. Please try again.');
             }
@@ -153,137 +82,89 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
-            <View style={styles.headerRow}>
-                <TouchableOpacity 
-                    onPress={() => navigation.goBack()}
-                    onPressIn={handleBackPressIn}
-                    onPressOut={handleBackPressOut}
-                    activeOpacity={0.8}
-                >
-                    <Animated.View style={{ transform: [{ scale: backScaleAnim }] }}>
-                        <Ionicons name="arrow-back" size={24} color={COLORS.textPrimary} style={styles.backButton} />
-                    </Animated.View>
-                </TouchableOpacity>
-            </View>
+        <Screen scroll keyboardAvoid>
+            <ScreenHeader title="Reset Password" onBack={() => navigation.goBack()} />
 
-            <KeyboardAvoidingView 
-                behavior={Platform.OS === "ios" ? "padding" : "height"}
-                style={styles.keyboardView}
-            >
+            <View style={styles.content}>
                 <View style={styles.headerContainer}>
                     <View style={styles.iconContainer}>
-                        <Image source={require('../../assets/icon.png')} style={{ width: 64, height: 64, borderRadius: 16 }} resizeMode="contain" />
+                        <Image
+                            source={require('../../assets/icon.png')}
+                            style={styles.icon}
+                            resizeMode="contain"
+                        />
                     </View>
-                    <Text style={styles.title}>Reset Password</Text>
+                    <Text style={styles.title}>Reset your password</Text>
                     <Text style={styles.subtitle}>
-                        {email ? `Enter the token sent to ${email} and your new password.` : 'Enter your reset token and new password.'}
+                        {email
+                            ? `Enter the code sent to ${email} and your new password.`
+                            : 'Enter your reset code and new password.'}
                     </Text>
                 </View>
 
-                <View style={styles.formContainer}>
-                    {error ? (
-                        <View style={styles.errorBanner}>
-                            <Ionicons name="alert-circle" size={18} color={COLORS.error} />
-                            <Text style={styles.errorText}>{error}</Text>
-                        </View>
-                    ) : null}
+                <ErrorBanner message={error} onDismiss={() => setError('')} />
 
-                    {/* Token Input */}
-                    <AnimatedInput
-                        label="Reset Token"
-                        icon="ticket-outline"
-                        placeholder="Enter reset token"
-                        value={token}
-                        onChangeText={(text) => {
-                            setToken(text.toUpperCase());
-                            if (error) setError('');
-                        }}
-                        autoCapitalize="characters"
-                    />
+                <AnimatedInput
+                    label="Reset Code"
+                    icon="ticket-outline"
+                    placeholder="Enter reset code"
+                    value={token}
+                    onChangeText={(text) => {
+                        setToken(text.toUpperCase());
+                        if (error) setError('');
+                    }}
+                    autoCapitalize="characters"
+                />
 
-                    {/* New Password Input */}
-                    <AnimatedInput
-                        label="New Password"
-                        icon="lock-closed-outline"
-                        placeholder="Enter new password"
-                        value={newPassword}
-                        onChangeText={(text) => {
-                            setNewPassword(text);
-                            if (error) setError('');
-                        }}
-                        isPassword={true}
-                    />
-                    <Text style={styles.helperText}>
-                        Must contain at least 8 characters, an uppercase letter, a lowercase letter, and a number.
-                    </Text>
+                <AnimatedInput
+                    label="New Password"
+                    icon="lock-closed-outline"
+                    placeholder="Enter new password"
+                    value={newPassword}
+                    onChangeText={(text) => {
+                        setNewPassword(text);
+                        if (error) setError('');
+                    }}
+                    isPassword={true}
+                />
+                <Text style={styles.helperText}>
+                    Must contain at least 8 characters, an uppercase letter, a lowercase letter, and a number.
+                </Text>
 
-                    <TouchableOpacity
-                        onPress={handleResetPassword}
-                        onPressIn={handleResetPressIn}
-                        onPressOut={handleResetPressOut}
-                        disabled={isLoading}
-                        activeOpacity={0.9}
-                    >
-                        <Animated.View style={{ transform: [{ scale: resetScaleAnim }] }}>
-                            <LinearGradient
-                                colors={[COLORS.primary, COLORS.accent]}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 0 }}
-                                style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
-                            >
-                                {isLoading ? (
-                                    <ActivityIndicator color={COLORS.textInverse} />
-                                ) : (
-                                    <Text style={styles.primaryButtonText}>Reset Password</Text>
-                                )}
-                            </LinearGradient>
-                        </Animated.View>
-                    </TouchableOpacity>
+                <AppButton
+                    title="Reset Password"
+                    onPress={handleResetPassword}
+                    loading={isLoading}
+                    style={styles.submitButton}
+                />
 
-                    {/* Resend Code Button */}
-                    <TouchableOpacity
-                        onPress={handleResendCode}
-                        onPressIn={handleResendPressIn}
-                        onPressOut={handleResendPressOut}
-                        disabled={cooldown > 0 || isResending}
-                        activeOpacity={0.8}
-                    >
-                        <Animated.View style={{ transform: [{ scale: resendScaleAnim }] }}>
-                            <View style={styles.resendButton}>
-                                {isResending ? (
-                                    <ActivityIndicator size="small" color={COLORS.primary} />
-                                ) : (
-                                    <Text style={[
-                                        styles.resendButtonText,
-                                        cooldown > 0 && styles.resendButtonTextDisabled
-                                    ]}>
-                                        {cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
-                                    </Text>
-                                )}
-                            </View>
-                        </Animated.View>
-                    </TouchableOpacity>
-                </View>
-            </KeyboardAvoidingView>
-        </SafeAreaView>
+                <TouchableOpacity
+                    onPress={handleResendCode}
+                    disabled={cooldown > 0 || isResending}
+                    style={styles.resendButton}
+                    accessibilityRole="button"
+                    accessibilityLabel="Resend code"
+                >
+                    {isResending ? (
+                        <ActivityIndicator size="small" color={COLORS.primary} />
+                    ) : (
+                        <Text
+                            style={[
+                                styles.resendButtonText,
+                                cooldown > 0 && styles.resendButtonTextDisabled,
+                            ]}
+                        >
+                            {cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
+                        </Text>
+                    )}
+                </TouchableOpacity>
+            </View>
+        </Screen>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: COLORS.background,
-    },
-    headerRow: {
-        paddingHorizontal: SPACING.md,
-        paddingTop: SPACING.sm,
-    },
-    backButton: {
-        padding: SPACING.sm,
-        alignSelf: 'flex-start',
-    },
-    keyboardView: {
+    content: {
         flex: 1,
         paddingHorizontal: SPACING.lg,
         justifyContent: 'center',
@@ -303,6 +184,11 @@ const styles = StyleSheet.create({
         marginBottom: SPACING.md,
         ...SHADOWS.sm,
     },
+    icon: {
+        width: 48,
+        height: 48,
+        borderRadius: 12,
+    },
     title: {
         fontSize: TYPOGRAPHY.sizes.xl,
         fontWeight: '800',
@@ -316,76 +202,15 @@ const styles = StyleSheet.create({
         paddingHorizontal: SPACING.lg,
         lineHeight: 22,
     },
-    formContainer: {
-        width: '100%',
-    },
-    errorBanner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#FEE2E2',
-        borderRadius: BORDER_RADIUS.md,
-        padding: SPACING.md,
-        marginBottom: SPACING.md,
-        gap: SPACING.sm,
-    },
-    errorText: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.error,
-    },
-    inputGroup: {
-        marginBottom: SPACING.lg,
-    },
-    label: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.xs,
-    },
-    inputWrapper: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: COLORS.surface,
-        borderWidth: 1,
-        borderColor: COLORS.surfaceAlt,
-        borderRadius: BORDER_RADIUS.md,
-        paddingHorizontal: SPACING.md,
-        height: 56,
-        ...SHADOWS.sm,
-    },
-    inputIcon: {
-        marginRight: SPACING.sm,
-    },
-    input: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textPrimary,
-        height: '100%',
-    },
-    eyeIcon: {
-        marginLeft: SPACING.sm,
-    },
     helperText: {
         fontSize: TYPOGRAPHY.sizes.xs,
         color: COLORS.textTertiary,
         marginTop: SPACING.xs,
+        marginBottom: SPACING.md,
         paddingHorizontal: SPACING.xs,
     },
-    primaryButton: {
-        backgroundColor: COLORS.primary,
-        borderRadius: BORDER_RADIUS.round,
-        paddingVertical: SPACING.md,
-        alignItems: 'center',
+    submitButton: {
         marginTop: SPACING.md,
-        ...SHADOWS.md,
-    },
-    primaryButtonDisabled: {
-        opacity: 0.7,
-    },
-    primaryButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '700',
-        color: COLORS.textInverse,
     },
     resendButton: {
         marginTop: SPACING.lg,

@@ -5,29 +5,31 @@ import {
     Text,
     Image,
     StyleSheet,
-    TouchableOpacity,
-    Dimensions,
     Animated,
+    useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { performScan, resetScan } from '../store/scanSlice';
 import { ProgressIndicator } from '../components';
+import { ScreenHeader, AppButton } from '../components/ui';
+import { useHaptics } from '../hooks/useHaptics';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const PREVIEW_WIDTH = SCREEN_WIDTH * 0.6;
-const PREVIEW_HEIGHT = PREVIEW_WIDTH / 0.71;
 
 const ProcessingScreen = ({ navigation }) => {
     const dispatch = useDispatch();
+    const haptics = useHaptics();
+    const { width } = useWindowDimensions();
     const { currentImage, status, uploadProgress, error, result } = useSelector(
         (state) => state.scan
     );
 
+    const PREVIEW_WIDTH = Math.min(width * 0.6, 280);
+    const PREVIEW_HEIGHT = PREVIEW_WIDTH / 0.71;
+
     const scanLineAnim = useRef(new Animated.Value(0)).current;
+    const hasSignalledError = useRef(false);
 
     // Start scan when screen mounts
     useEffect(() => {
@@ -39,14 +41,26 @@ const ProcessingScreen = ({ navigation }) => {
     // Navigate to results when scan is complete
     useEffect(() => {
         if (status === 'success' && result) {
+            haptics.success();
             navigation.replace('Results', { scanResult: result });
         }
     }, [status, result, navigation]);
 
+    // Tactile feedback the first time an error appears
+    useEffect(() => {
+        if (status === 'error' && !hasSignalledError.current) {
+            hasSignalledError.current = true;
+            haptics.error();
+        }
+        if (status !== 'error') {
+            hasSignalledError.current = false;
+        }
+    }, [status]);
+
     // Laser scanning animation loop
     useEffect(() => {
         if (status !== 'error') {
-            Animated.loop(
+            const loop = Animated.loop(
                 Animated.sequence([
                     Animated.timing(scanLineAnim, {
                         toValue: 1,
@@ -57,9 +71,11 @@ const ProcessingScreen = ({ navigation }) => {
                         toValue: 0,
                         duration: 1800,
                         useNativeDriver: true,
-                    })
+                    }),
                 ])
-            ).start();
+            );
+            loop.start();
+            return () => loop.stop();
         } else {
             scanLineAnim.setValue(0);
         }
@@ -97,20 +113,25 @@ const ProcessingScreen = ({ navigation }) => {
 
     return (
         <SafeAreaView style={styles.container}>
-            {/* Header */}
-            <View style={styles.header}>
-                <TouchableOpacity style={styles.cancelButton} onPress={handleCancel}>
-                    <Ionicons name="close" size={24} color={COLORS.textSecondary} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Scanning</Text>
-                <View style={styles.headerPlaceholder} />
-            </View>
+            <ScreenHeader
+                title="Scanning"
+                right={{
+                    icon: 'close',
+                    onPress: handleCancel,
+                    accessibilityLabel: 'Cancel scan',
+                }}
+            />
 
             {/* Content */}
             <View style={styles.content}>
                 {/* Preview image */}
                 {currentImage && (
-                    <View style={styles.previewContainer}>
+                    <View
+                        style={[
+                            styles.previewContainer,
+                            { width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT },
+                        ]}
+                    >
                         <Image
                             source={{ uri: currentImage }}
                             style={styles.previewImage}
@@ -126,7 +147,11 @@ const ProcessingScreen = ({ navigation }) => {
                                 ]}
                             >
                                 <LinearGradient
-                                    colors={['rgba(255, 59, 92, 0.1)', COLORS.primary, 'rgba(255, 59, 92, 0.1)']}
+                                    colors={[
+                                        'rgba(255, 59, 92, 0.1)',
+                                        COLORS.primary,
+                                        'rgba(255, 59, 92, 0.1)',
+                                    ]}
                                     style={StyleSheet.absoluteFill}
                                 />
                             </Animated.View>
@@ -138,12 +163,16 @@ const ProcessingScreen = ({ navigation }) => {
                 <View style={styles.progressContainer}>
                     {status === 'error' ? (
                         <View style={styles.errorContainer}>
-                            <Ionicons name="alert-circle" size={64} color={COLORS.error} />
-                            <Text style={styles.errorText}>{error || 'An error occurred'}</Text>
-                            <TouchableOpacity style={styles.retryButton} onPress={handleRetry}>
-                                <Ionicons name="refresh" size={20} color={COLORS.textInverse} />
-                                <Text style={styles.retryButtonText}>Try Again</Text>
-                            </TouchableOpacity>
+                            <Text style={styles.errorTitle}>Something went wrong</Text>
+                            <Text style={styles.errorText}>
+                                {error || 'An error occurred while scanning your card.'}
+                            </Text>
+                            <AppButton
+                                title="Try Again"
+                                icon="refresh"
+                                onPress={handleRetry}
+                                style={styles.retryButton}
+                            />
                         </View>
                     ) : (
                         <ProgressIndicator
@@ -171,27 +200,6 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: COLORS.background,
     },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: SPACING.lg,
-        paddingVertical: SPACING.md,
-    },
-    cancelButton: {
-        width: 40,
-        height: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    headerTitle: {
-        fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-    },
-    headerPlaceholder: {
-        width: 40,
-    },
     content: {
         flex: 1,
         paddingHorizontal: SPACING.lg,
@@ -199,8 +207,6 @@ const styles = StyleSheet.create({
     },
     previewContainer: {
         alignSelf: 'center',
-        width: PREVIEW_WIDTH,
-        height: PREVIEW_HEIGHT,
         borderRadius: BORDER_RADIUS.lg,
         overflow: 'hidden',
         backgroundColor: COLORS.surfaceAlt,
@@ -230,27 +236,21 @@ const styles = StyleSheet.create({
     errorContainer: {
         alignItems: 'center',
     },
+    errorTitle: {
+        fontSize: TYPOGRAPHY.sizes.lg,
+        fontWeight: '700',
+        color: COLORS.textPrimary,
+        marginBottom: SPACING.xs,
+    },
     errorText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.error,
+        fontSize: TYPOGRAPHY.sizes.sm,
+        color: COLORS.textSecondary,
         textAlign: 'center',
-        marginTop: SPACING.md,
         marginBottom: SPACING.lg,
         paddingHorizontal: SPACING.xl,
     },
     retryButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: COLORS.primary,
-        paddingHorizontal: SPACING.xl,
-        paddingVertical: SPACING.md,
-        borderRadius: BORDER_RADIUS.round,
-        gap: SPACING.sm,
-    },
-    retryButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textInverse,
+        minWidth: 200,
     },
     footer: {
         paddingHorizontal: SPACING.xl,

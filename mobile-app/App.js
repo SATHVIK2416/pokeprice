@@ -4,26 +4,25 @@ import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Provider, useDispatch, useSelector } from 'react-redux';
+import { Provider, useSelector } from 'react-redux';
 import { store } from './src/store';
 import * as SplashScreen from 'expo-splash-screen';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
+import { View } from 'react-native';
 import {
-  HomeScreen,
   LoginScreen,
   RegisterScreen,
-  ProfileScreen,
   ForgotPasswordScreen,
   ResetPasswordScreen,
   CameraScreen,
   ProcessingScreen,
   ResultsScreen,
-  HistoryScreen,
 } from './src/screens';
 
+import MainTabs from './src/navigation/MainTabs';
 import { ClerkProvider, useAuth } from '@clerk/clerk-expo';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
+import { ToastProvider } from './src/components/ui';
 
 import { COLORS } from './src/utils/constants';
 import AnimatedSplashScreen from './src/components/AnimatedSplashScreen';
@@ -74,10 +73,18 @@ const screenOptions = {
  * Inner app content with access to Redux store
  */
 function AppContent() {
-  const dispatch = useDispatch();
   const { isLoaded, isSignedIn } = useAuth();
   const { isGuest } = useSelector((state) => state.auth);
   const [isAnimationFinished, setIsAnimationFinished] = useState(false);
+  const [clerkTimedOut, setClerkTimedOut] = useState(false);
+
+  // Fallback: never let a blocked/unreachable auth provider keep the app
+  // stuck on the splash screen - proceed as signed-out instead.
+  useEffect(() => {
+    if (isLoaded || clerkTimedOut) return;
+    const timer = setTimeout(() => setClerkTimedOut(true), 8000);
+    return () => clearTimeout(timer);
+  }, [isLoaded, clerkTimedOut]);
 
   const onLayoutRootView = useCallback(async () => {
     await new Promise(resolve => setTimeout(resolve, 500)); // Small buffer
@@ -85,14 +92,14 @@ function AppContent() {
   }, []);
 
   // Determine initial route based on auth state
-  const initialRoute = (isSignedIn || isGuest) ? 'Home' : 'Login';
+  const initialRoute = (isSignedIn || isGuest) ? 'Main' : 'Login';
 
   // Show loading screen while checking session or finishing animation
-  if (!isLoaded || !isAnimationFinished) {
+  if ((!isLoaded && !clerkTimedOut) || !isAnimationFinished) {
     return (
-      <AnimatedSplashScreen 
-        isReady={isLoaded} 
-        onFinish={() => setIsAnimationFinished(true)} 
+      <AnimatedSplashScreen
+        isReady={isLoaded || clerkTimedOut}
+        onFinish={() => setIsAnimationFinished(true)}
       />
     );
   }
@@ -100,70 +107,55 @@ function AppContent() {
   return (
     <SafeAreaProvider>
       <AuthTokenSync />
-      <View style={{ flex: 1, backgroundColor: COLORS.background }} onLayout={onLayoutRootView}>
-        <NavigationContainer>
-          {/* Explicitly set light status bar for contrast if needed, or stick to dark content */}
-          <StatusBar style="dark" />
-          <Stack.Navigator
-            initialRouteName={initialRoute}
-            screenOptions={screenOptions}
-          >
-            {/* Login - Auth screen */}
-            <Stack.Screen name="Login" component={LoginScreen} />
+      <ToastProvider>
+        <View style={{ flex: 1, backgroundColor: COLORS.background }} onLayout={onLayoutRootView}>
+          <NavigationContainer>
+            <StatusBar style="dark" />
+            <Stack.Navigator
+              initialRouteName={initialRoute}
+              screenOptions={screenOptions}
+            >
+              {/* Auth screens - shown outside the tabs */}
+              <Stack.Screen name="Login" component={LoginScreen} />
+              <Stack.Screen name="Register" component={RegisterScreen} />
+              <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+              <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
 
-            {/* Register - New account screen */}
-            <Stack.Screen name="Register" component={RegisterScreen} />
+              {/* Main app - bottom tabs (Home · History · Scan · Profile) */}
+              <Stack.Screen name="Main" component={MainTabs} />
 
-            {/* Password Reset Screens */}
-            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
-            <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+              {/* Camera - Card scanning modal */}
+              <Stack.Screen
+                name="Camera"
+                component={CameraScreen}
+                options={{
+                  animation: 'slide_from_bottom',
+                  gestureEnabled: false,
+                }}
+              />
 
-            {/* Home - Landing screen */}
-            <Stack.Screen name="Home" component={HomeScreen} />
+              {/* Processing - Upload and analysis modal */}
+              <Stack.Screen
+                name="Processing"
+                component={ProcessingScreen}
+                options={{
+                  animation: 'fade',
+                  gestureEnabled: false,
+                }}
+              />
 
-            {/* Profile - User profile management */}
-            <Stack.Screen name="Profile" component={ProfileScreen} />
-
-            {/* Camera - Card scanning screen */}
-            <Stack.Screen
-              name="Camera"
-              component={CameraScreen}
-              options={{
-                animation: 'slide_from_bottom',
-                gestureEnabled: false,
-              }}
-            />
-
-            {/* Processing - Upload and analysis screen */}
-            <Stack.Screen
-              name="Processing"
-              component={ProcessingScreen}
-              options={{
-                animation: 'fade',
-                gestureEnabled: false,
-              }}
-            />
-
-            {/* Results - Scan results display */}
-            <Stack.Screen
-              name="Results"
-              component={ResultsScreen}
-              options={{
-                animation: 'slide_from_right',
-              }}
-            />
-
-            {/* History - Past scans list */}
-            <Stack.Screen name="History" component={HistoryScreen} />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </View>
+              {/* Results - Scan results display */}
+              <Stack.Screen name="Results" component={ResultsScreen} />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </View>
+      </ToastProvider>
     </SafeAreaProvider>
   );
 }
 
 /**
- * Main App component with navigation and Redux store
+ * Main App component with Redux store and navigation
  */
 export default function App() {
   return (
@@ -174,12 +166,3 @@ export default function App() {
     </ClerkProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-});

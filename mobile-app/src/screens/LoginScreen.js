@@ -1,52 +1,21 @@
 // Login Screen - Authentication UI matching the app's design language
-import React, { useState, useRef } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    KeyboardAvoidingView,
-    Platform,
-    ActivityIndicator,
-    Image,
-    Animated,
-    Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { useDispatch } from 'react-redux';
 import { setGuestMode, clearGuestMode } from '../store/authSlice';
 import { AnimatedInput, SocialOAuthButton } from '../components';
+import { Screen, AppButton, ErrorBanner } from '../components/ui';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 import { useSignIn } from '@clerk/clerk-expo';
 
 const LoginScreen = ({ navigation }) => {
     const dispatch = useDispatch();
     const { signIn, setActive, isLoaded } = useSignIn();
-    
+
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
-
-    const loginScaleAnim = useRef(new Animated.Value(1)).current;
-
-    const handleLoginPressIn = () => {
-        Animated.spring(loginScaleAnim, {
-            toValue: 0.95,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleLoginPressOut = () => {
-        Animated.spring(loginScaleAnim, {
-            toValue: 1,
-            friction: 4,
-            tension: 40,
-            useNativeDriver: true,
-        }).start();
-    };
 
     const handleLogin = async () => {
         if (!isLoaded) return;
@@ -67,8 +36,7 @@ const LoginScreen = ({ navigation }) => {
             if (completeSignIn.status === 'complete') {
                 dispatch(clearGuestMode());
                 await setActive({ session: completeSignIn.createdSessionId });
-                Alert.alert('Welcome to PokéPrice! 🎉', 'You have successfully signed in.');
-                navigation.replace('Home');
+                navigation.replace('Main');
             } else {
                 setError('Additional steps required for login');
             }
@@ -82,19 +50,20 @@ const LoginScreen = ({ navigation }) => {
 
     const handleSkip = () => {
         dispatch(setGuestMode());
-        navigation.replace('Home');
+        navigation.replace('Main');
     };
 
     return (
-        <SafeAreaView style={styles.container}>
-            <KeyboardAvoidingView 
-                behavior={Platform.OS === "ios" ? "padding" : "height"}
-                style={styles.keyboardView}
-            >
+        <Screen scroll keyboardAvoid>
+            <View style={styles.content}>
                 {/* Header Section */}
                 <View style={styles.headerContainer}>
-                    <View style={styles.logoPlaceholder}>
-                        <Image source={require('../../assets/icon.png')} style={{ width: 80, height: 80, borderRadius: 20 }} resizeMode="contain" />
+                    <View style={styles.logoTile}>
+                        <Image
+                            source={require('../../assets/icon.png')}
+                            style={styles.logo}
+                            resizeMode="contain"
+                        />
                     </View>
                     <Text style={styles.appTitle}>PokéPrice</Text>
                     <Text style={styles.appSubtitle}>Welcome back! Please login below.</Text>
@@ -102,15 +71,8 @@ const LoginScreen = ({ navigation }) => {
 
                 {/* Form Section */}
                 <View style={styles.formContainer}>
-                    {/* Error Banner */}
-                    {error ? (
-                        <View style={styles.errorBanner}>
-                            <Ionicons name="alert-circle" size={18} color={COLORS.error} />
-                            <Text style={styles.errorText}>{error}</Text>
-                        </View>
-                    ) : null}
+                    <ErrorBanner message={error} onDismiss={() => setError('')} />
 
-                    {/* Email Input */}
                     <AnimatedInput
                         label="Email"
                         icon="mail-outline"
@@ -121,7 +83,6 @@ const LoginScreen = ({ navigation }) => {
                         autoCapitalize="none"
                     />
 
-                    {/* Password Input */}
                     <AnimatedInput
                         label="Password"
                         icon="lock-closed-outline"
@@ -131,37 +92,22 @@ const LoginScreen = ({ navigation }) => {
                         isPassword={true}
                     />
 
-                    {/* Forgot Password Link */}
                     <TouchableOpacity
                         style={styles.forgotPassword}
                         onPress={() => navigation.navigate('ForgotPassword')}
                         activeOpacity={0.8}
+                        accessibilityRole="link"
+                        accessibilityLabel="Forgot password"
                     >
                         <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
+                    <AppButton
+                        title="Login"
                         onPress={handleLogin}
-                        onPressIn={handleLoginPressIn}
-                        onPressOut={handleLoginPressOut}
-                        disabled={isLoading}
-                        activeOpacity={0.9}
-                    >
-                        <Animated.View style={{ transform: [{ scale: loginScaleAnim }] }}>
-                            <LinearGradient
-                                colors={[COLORS.primary, COLORS.accent]}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 0 }}
-                                style={[styles.primaryButton, isLoading && styles.primaryButtonDisabled]}
-                            >
-                                {isLoading ? (
-                                    <ActivityIndicator color={COLORS.textInverse} />
-                                ) : (
-                                    <Text style={styles.primaryButtonText}>Login</Text>
-                                )}
-                            </LinearGradient>
-                        </Animated.View>
-                    </TouchableOpacity>
+                        loading={isLoading}
+                        style={styles.loginButton}
+                    />
 
                     {/* Divider */}
                     <View style={styles.dividerContainer}>
@@ -175,34 +121,39 @@ const LoginScreen = ({ navigation }) => {
                         label="Sign in with Google"
                         onSuccess={() => {
                             dispatch(clearGuestMode());
-                            navigation.replace('Home');
+                            navigation.replace('Main');
                         }}
                         onError={(errMessage) => setError(errMessage)}
                     />
 
-                    <TouchableOpacity style={styles.secondaryButton} onPress={handleSkip}>
+                    <TouchableOpacity
+                        style={styles.secondaryButton}
+                        onPress={handleSkip}
+                        accessibilityRole="button"
+                        accessibilityLabel="Continue as guest"
+                    >
                         <Text style={styles.secondaryButtonText}>Continue as Guest</Text>
                     </TouchableOpacity>
 
                     {/* Sign Up Link */}
                     <View style={styles.signupContainer}>
                         <Text style={styles.signupText}>Don't have an account? </Text>
-                        <TouchableOpacity onPress={() => navigation.navigate('Register')}>
+                        <TouchableOpacity
+                            onPress={() => navigation.navigate('Register')}
+                            accessibilityRole="link"
+                            accessibilityLabel="Go to sign up"
+                        >
                             <Text style={styles.signupLink}>Sign Up</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
-            </KeyboardAvoidingView>
-        </SafeAreaView>
+            </View>
+        </Screen>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: COLORS.background,
-    },
-    keyboardView: {
+    content: {
         flex: 1,
         paddingHorizontal: SPACING.lg,
         justifyContent: 'center',
@@ -211,15 +162,20 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginBottom: SPACING.xl,
     },
-    logoPlaceholder: {
-        width: 100,
-        height: 100,
-        borderRadius: BORDER_RADIUS.xl,
+    logoTile: {
+        width: 88,
+        height: 88,
+        borderRadius: BORDER_RADIUS.lg,
         backgroundColor: COLORS.surfaceAlt,
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: SPACING.md,
         ...SHADOWS.sm,
+    },
+    logo: {
+        width: 64,
+        height: 64,
+        borderRadius: BORDER_RADIUS.md,
     },
     appTitle: {
         fontSize: TYPOGRAPHY.sizes.display,
@@ -235,20 +191,6 @@ const styles = StyleSheet.create({
     formContainer: {
         width: '100%',
     },
-    errorBanner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#FEE2E2',
-        borderRadius: BORDER_RADIUS.md,
-        padding: SPACING.md,
-        marginBottom: SPACING.md,
-        gap: SPACING.sm,
-    },
-    errorText: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.error,
-    },
     forgotPassword: {
         alignSelf: 'flex-end',
         marginBottom: SPACING.xl,
@@ -258,21 +200,8 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         color: COLORS.primary,
     },
-    primaryButton: {
-        backgroundColor: COLORS.primary,
-        borderRadius: BORDER_RADIUS.round,
-        paddingVertical: SPACING.md,
-        alignItems: 'center',
+    loginButton: {
         marginBottom: SPACING.md,
-        ...SHADOWS.md,
-    },
-    primaryButtonDisabled: {
-        opacity: 0.7,
-    },
-    primaryButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '700',
-        color: COLORS.textInverse,
     },
     dividerContainer: {
         flexDirection: 'row',

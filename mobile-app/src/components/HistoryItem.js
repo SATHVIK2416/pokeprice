@@ -10,14 +10,14 @@ import {
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 
 const HistoryItem = ({ item, onPress }) => {
-    if (!item) return null;
-
-    const { cardName, variant, price, currency, imageUrl, timestamp } = item;
-
-    // Slide/fade animation on mount
+    // Slide/fade animation on mount (hooks must run before any early return)
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(15)).current;
     const scaleAnim = useRef(new Animated.Value(1)).current;
+
+    if (!item) return null;
+
+    const { cardName, variant, price, currency, imageUrl, timestamp } = item;
 
     useEffect(() => {
         Animated.parallel([
@@ -80,6 +80,8 @@ const HistoryItem = ({ item, onPress }) => {
             onPressIn={handlePressIn}
             onPressOut={handlePressOut}
             activeOpacity={0.9}
+            accessibilityRole="button"
+            accessibilityLabel={item ? `View result for ${item.cardName}` : 'View scan result'}
         >
             <Animated.View
                 style={[

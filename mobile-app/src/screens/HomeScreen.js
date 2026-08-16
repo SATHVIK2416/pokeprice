@@ -1,15 +1,6 @@
-// Home Screen - Landing page with navigation options
-import React, { useEffect, useRef } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    FlatList,
-    Dimensions,
-    Image,
-    Animated,
-} from 'react-native';
+// Home Screen - Landing tab with scan CTA and recent scans
+import React, { useEffect } from 'react';
+import { View, Text, StyleSheet, FlatList, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useDispatch, useSelector } from 'react-redux';
@@ -17,123 +8,84 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth, useUser } from '@clerk/clerk-expo';
 import { loadHistory } from '../store/historySlice';
 import { HistoryItem } from '../components';
+import { PressableScale, SkeletonList, EmptyState } from '../components/ui';
+import { useHaptics } from '../hooks/useHaptics';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const HomeScreen = ({ navigation }) => {
     const dispatch = useDispatch();
+    const haptics = useHaptics();
     const { items: historyItems, isLoading } = useSelector((state) => state.history);
-    const { isGuest } = useSelector((state) => state.auth);
     const { isSignedIn } = useAuth();
     const { user } = useUser();
-    const isAuthenticated = isSignedIn;
-
-    const scanScaleAnim = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
         dispatch(loadHistory());
     }, [dispatch]);
 
     const recentScans = historyItems.slice(0, 3);
+    const welcomeName = isSignedIn
+        ? user?.firstName || user?.username || 'Trainer'
+        : 'Trainer';
 
     const handleStartScan = () => {
+        haptics.light();
         navigation.navigate('Camera');
-    };
-
-    const handleViewHistory = () => {
-        navigation.navigate('History');
     };
 
     const handleHistoryItemPress = (item) => {
         navigation.navigate('Results', { scanResult: item });
     };
 
-    const handleProfilePress = () => {
-        if (isAuthenticated) {
-            navigation.navigate('Profile');
-        } else {
-            navigation.navigate('Login');
-        }
-    };
-
-    const handleScanPressIn = () => {
-        Animated.spring(scanScaleAnim, {
-            toValue: 0.95,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleScanPressOut = () => {
-        Animated.spring(scanScaleAnim, {
-            toValue: 1,
-            friction: 4,
-            tension: 40,
-            useNativeDriver: true,
-        }).start();
-    };
-
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top']}>
             {/* Header */}
             <View style={styles.header}>
                 <View style={styles.headerRow}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <Image source={require('../../assets/icon.png')} style={{ width: 36, height: 36, marginRight: 8, borderRadius: 8 }} resizeMode="contain" />
-                        <Text style={styles.appTitle}>PokéPrice</Text>
-                    </View>
-                    <TouchableOpacity onPress={handleProfilePress} style={styles.profileButton}>
-                        <Ionicons
-                            name={isAuthenticated ? "person-circle" : "person-circle-outline"}
-                            size={32}
-                            color={isAuthenticated ? COLORS.primary : COLORS.textSecondary}
-                        />
-                    </TouchableOpacity>
+                    <Image
+                        source={require('../../assets/icon.png')}
+                        style={styles.logo}
+                        resizeMode="contain"
+                    />
+                    <Text style={styles.appTitle}>PokéPrice</Text>
                 </View>
                 <Text style={styles.appSubtitle}>
-                    {isAuthenticated ? `Welcome, ${user?.firstName || user?.username || 'Trainer'}!` : 'Scan & Price Your Cards'}
+                    {isSignedIn ? `Welcome back, ${welcomeName}!` : 'Scan & price your cards'}
                 </Text>
             </View>
 
-            {/* Main action button */}
-            <View style={styles.mainActionContainer}>
-                <TouchableOpacity
+            {/* Scan CTA */}
+            <View style={styles.ctaWrap}>
+                <PressableScale
                     onPress={handleStartScan}
-                    onPressIn={handleScanPressIn}
-                    onPressOut={handleScanPressOut}
-                    activeOpacity={0.95}
+                    style={styles.ctaScale}
+                    accessibilityLabel="Start scanning a card"
                 >
-                    <Animated.View style={{ transform: [{ scale: scanScaleAnim }] }}>
-                        <LinearGradient
-                            colors={[COLORS.primary, COLORS.accent]}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={styles.scanButton}
-                        >
-                            <View style={styles.scanButtonInner}>
-                                <Ionicons name="camera" size={48} color={COLORS.textInverse} />
-                                <Text style={styles.scanButtonText}>Start Scanning</Text>
-                                <Text style={styles.scanButtonSubtext}>
-                                    Capture or upload a Pokémon card
-                                </Text>
-                            </View>
-                        </LinearGradient>
-                    </Animated.View>
-                </TouchableOpacity>
+                    <LinearGradient
+                        colors={[COLORS.gradientStart, COLORS.gradientEnd]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={styles.cta}
+                    >
+                        <View style={styles.ctaTextWrap}>
+                            <Text style={styles.ctaTitle}>Start Scanning</Text>
+                            <Text style={styles.ctaSubtitle}>
+                                Point your camera at any Pokémon card
+                            </Text>
+                        </View>
+                        <View style={styles.ctaIcon}>
+                            <Ionicons name="camera" size={28} color={COLORS.textInverse} />
+                        </View>
+                    </LinearGradient>
+                </PressableScale>
             </View>
 
             {/* Recent scans */}
             <View style={styles.recentSection}>
-                <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle}>Recent Scans</Text>
-                    {historyItems.length > 0 && (
-                        <TouchableOpacity onPress={handleViewHistory}>
-                            <Text style={styles.viewAllText}>View All</Text>
-                        </TouchableOpacity>
-                    )}
-                </View>
-
-                {recentScans.length > 0 ? (
+                <Text style={styles.sectionTitle}>Recent Scans</Text>
+                {isLoading && historyItems.length === 0 ? (
+                    <SkeletonList count={3} />
+                ) : recentScans.length > 0 ? (
                     <FlatList
                         data={recentScans}
                         keyExtractor={(item) => item.id}
@@ -144,15 +96,16 @@ const HomeScreen = ({ navigation }) => {
                             />
                         )}
                         scrollEnabled={false}
+                        showsVerticalScrollIndicator={false}
                     />
                 ) : (
-                    <View style={styles.emptyState}>
-                        <Ionicons name="albums-outline" size={48} color={COLORS.textTertiary} />
-                        <Text style={styles.emptyStateText}>No scans yet</Text>
-                        <Text style={styles.emptyStateSubtext}>
-                            Scan your first card to get started
-                        </Text>
-                    </View>
+                    <EmptyState
+                        icon="albums-outline"
+                        title="No scans yet"
+                        subtitle="Your recent scans will appear here"
+                        actionLabel="Scan a Card"
+                        onAction={handleStartScan}
+                    />
                 )}
             </View>
         </SafeAreaView>
@@ -166,91 +119,78 @@ const styles = StyleSheet.create({
     },
     header: {
         paddingHorizontal: SPACING.lg,
-        paddingTop: SPACING.xl,
+        paddingTop: SPACING.lg,
         paddingBottom: SPACING.md,
     },
     headerRow: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
     },
+    logo: {
+        width: 32,
+        height: 32,
+        marginRight: SPACING.sm,
+        borderRadius: 8,
+    },
     appTitle: {
-        fontSize: TYPOGRAPHY.sizes.display,
+        fontSize: TYPOGRAPHY.sizes.xxl,
         fontWeight: '800',
         color: COLORS.textPrimary,
-        letterSpacing: -1,
-    },
-    profileButton: {
-        padding: SPACING.xs,
+        letterSpacing: -0.8,
     },
     appSubtitle: {
         fontSize: TYPOGRAPHY.sizes.md,
         color: COLORS.textSecondary,
         marginTop: SPACING.xs,
     },
-    mainActionContainer: {
+    ctaWrap: {
         paddingHorizontal: SPACING.lg,
-        paddingVertical: SPACING.xl,
+        marginBottom: SPACING.xl,
     },
-    scanButton: {
-        backgroundColor: COLORS.primary,
-        borderRadius: BORDER_RADIUS.xl,
-        overflow: 'hidden',
+    ctaScale: {
+        borderRadius: BORDER_RADIUS.lg,
         ...SHADOWS.lg,
     },
-    scanButtonInner: {
-        paddingVertical: SPACING.xxl,
-        paddingHorizontal: SPACING.lg,
+    cta: {
+        borderRadius: BORDER_RADIUS.lg,
+        flexDirection: 'row',
         alignItems: 'center',
+        paddingVertical: SPACING.xl,
+        paddingHorizontal: SPACING.lg,
+        overflow: 'hidden',
     },
-    scanButtonText: {
+    ctaTextWrap: {
+        flex: 1,
+    },
+    ctaTitle: {
         fontSize: TYPOGRAPHY.sizes.xl,
-        fontWeight: '700',
+        fontWeight: '800',
         color: COLORS.textInverse,
-        marginTop: SPACING.md,
+        letterSpacing: -0.3,
     },
-    scanButtonSubtext: {
+    ctaSubtitle: {
         fontSize: TYPOGRAPHY.sizes.sm,
         color: COLORS.textInverse,
-        opacity: 0.8,
+        opacity: 0.85,
         marginTop: SPACING.xs,
+    },
+    ctaIcon: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: 'rgba(255, 255, 255, 0.22)',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     recentSection: {
         flex: 1,
         paddingHorizontal: SPACING.lg,
     },
-    sectionHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: SPACING.md,
-    },
     sectionTitle: {
-        fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-    },
-    viewAllText: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.primary,
-    },
-    emptyState: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: SPACING.xxl,
-    },
-    emptyStateText: {
         fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textSecondary,
-        marginTop: SPACING.md,
-    },
-    emptyStateSubtext: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.textTertiary,
-        marginTop: SPACING.xs,
+        fontWeight: '700',
+        color: COLORS.textPrimary,
+        marginBottom: SPACING.md,
     },
 });
 

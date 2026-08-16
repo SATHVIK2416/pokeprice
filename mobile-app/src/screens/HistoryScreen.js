@@ -1,23 +1,20 @@
-// History Screen - Displays all past scans
-import React, { useEffect } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    FlatList,
-    TouchableOpacity,
-    Alert,
-} from 'react-native';
+// History Screen - All past scans with pull-to-refresh and swipe-to-delete
+import React, { useEffect, useState } from 'react';
+import { View, StyleSheet, FlatList, RefreshControl, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
-import { Ionicons } from '@expo/vector-icons';
-import { loadHistory, clearHistory } from '../store/historySlice';
+import { loadHistory, deleteScan, clearHistory } from '../store/historySlice';
 import { HistoryItem } from '../components';
-import { COLORS, TYPOGRAPHY, SPACING } from '../utils/constants';
+import { ScreenHeader, SkeletonList, EmptyState, SwipeToDelete, useToast } from '../components/ui';
+import { useHaptics } from '../hooks/useHaptics';
+import { COLORS, SPACING } from '../utils/constants';
 
 const HistoryScreen = ({ navigation }) => {
     const dispatch = useDispatch();
+    const haptics = useHaptics();
+    const toast = useToast();
     const { items, isLoading } = useSelector((state) => state.history);
+    const [openId, setOpenId] = useState(null);
 
     useEffect(() => {
         dispatch(loadHistory());
@@ -25,6 +22,21 @@ const HistoryScreen = ({ navigation }) => {
 
     const handleItemPress = (item) => {
         navigation.navigate('Results', { scanResult: item });
+    };
+
+    const handleRefresh = () => {
+        dispatch(loadHistory());
+    };
+
+    const handleDelete = async (item) => {
+        setOpenId(null);
+        haptics.warning();
+        const result = await dispatch(deleteScan(item.id));
+        if (deleteScan.rejected.match(result)) {
+            toast('Could not delete scan', 'error');
+        } else {
+            toast('Scan deleted', 'success');
+        }
     };
 
     const handleClearHistory = () => {
@@ -36,59 +48,75 @@ const HistoryScreen = ({ navigation }) => {
                 {
                     text: 'Clear',
                     style: 'destructive',
-                    onPress: () => dispatch(clearHistory()),
+                    onPress: async () => {
+                        haptics.warning();
+                        const result = await dispatch(clearHistory());
+                        if (clearHistory.rejected.match(result)) {
+                            toast('Could not clear history', 'error');
+                        } else {
+                            toast('History cleared', 'success');
+                        }
+                    },
                 },
             ]
         );
     };
 
-    const handleGoBack = () => {
-        navigation.goBack();
-    };
-
     return (
-        <SafeAreaView style={styles.container}>
-            {/* Header */}
-            <View style={styles.header}>
-                <TouchableOpacity style={styles.headerButton} onPress={handleGoBack}>
-                    <Ionicons name="arrow-back" size={24} color={COLORS.textPrimary} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Scan History</Text>
-                {items.length > 0 ? (
-                    <TouchableOpacity style={styles.headerButton} onPress={handleClearHistory}>
-                        <Ionicons name="trash-outline" size={22} color={COLORS.error} />
-                    </TouchableOpacity>
-                ) : (
-                    <View style={styles.headerButton} />
-                )}
-            </View>
+        <SafeAreaView style={styles.container} edges={['top']}>
+            <ScreenHeader
+                title="History"
+                right={
+                    items.length > 0
+                        ? {
+                              icon: 'trash-outline',
+                              color: COLORS.error,
+                              onPress: handleClearHistory,
+                              accessibilityLabel: 'Clear all scans',
+                          }
+                        : null
+                }
+            />
 
-            {/* Content */}
-            {items.length > 0 ? (
+            {isLoading && items.length === 0 ? (
+                <SkeletonList count={6} />
+            ) : items.length === 0 ? (
+                <View style={styles.emptyWrap}>
+                    <EmptyState
+                        icon="albums-outline"
+                        title="No scans yet"
+                        subtitle="Your scanned cards will appear here"
+                        actionLabel="Scan a Card"
+                        onAction={() => navigation.navigate('Camera')}
+                    />
+                </View>
+            ) : (
                 <FlatList
                     data={items}
                     keyExtractor={(item) => item.id}
                     renderItem={({ item }) => (
-                        <HistoryItem item={item} onPress={() => handleItemPress(item)} />
+                        <SwipeToDelete
+                            isOpen={openId === item.id}
+                            onWillOpen={() => setOpenId(item.id)}
+                            onDelete={() => handleDelete(item)}
+                        >
+                            <HistoryItem
+                                item={item}
+                                onPress={() => handleItemPress(item)}
+                            />
+                        </SwipeToDelete>
                     )}
                     contentContainerStyle={styles.listContent}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={isLoading}
+                            onRefresh={handleRefresh}
+                            tintColor={COLORS.primary}
+                            colors={[COLORS.primary]}
+                        />
+                    }
                     showsVerticalScrollIndicator={false}
                 />
-            ) : (
-                <View style={styles.emptyContainer}>
-                    <Ionicons name="albums-outline" size={64} color={COLORS.textTertiary} />
-                    <Text style={styles.emptyTitle}>No History Yet</Text>
-                    <Text style={styles.emptyText}>
-                        Your scanned cards will appear here
-                    </Text>
-                    <TouchableOpacity
-                        style={styles.scanButton}
-                        onPress={() => navigation.navigate('Camera')}
-                    >
-                        <Ionicons name="camera" size={20} color={COLORS.textInverse} />
-                        <Text style={styles.scanButtonText}>Start Scanning</Text>
-                    </TouchableOpacity>
-                </View>
             )}
         </SafeAreaView>
     );
@@ -99,61 +127,14 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: COLORS.background,
     },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: SPACING.lg,
-        paddingVertical: SPACING.md,
-    },
-    headerButton: {
-        width: 40,
-        height: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    headerTitle: {
-        fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-    },
     listContent: {
         paddingHorizontal: SPACING.lg,
         paddingTop: SPACING.sm,
         paddingBottom: SPACING.xl,
     },
-    emptyContainer: {
+    emptyWrap: {
         flex: 1,
-        alignItems: 'center',
         justifyContent: 'center',
-        padding: SPACING.xl,
-    },
-    emptyTitle: {
-        fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '600',
-        color: COLORS.textSecondary,
-        marginTop: SPACING.lg,
-    },
-    emptyText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textTertiary,
-        marginTop: SPACING.xs,
-        marginBottom: SPACING.xl,
-        textAlign: 'center',
-    },
-    scanButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: COLORS.primary,
-        paddingHorizontal: SPACING.xl,
-        paddingVertical: SPACING.md,
-        borderRadius: 999,
-        gap: SPACING.sm,
-    },
-    scanButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textInverse,
     },
 });
 

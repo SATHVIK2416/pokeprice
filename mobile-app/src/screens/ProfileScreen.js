@@ -1,29 +1,28 @@
-// Profile Screen - User profile management
-import React, { useState, useRef } from 'react';
+// Profile Screen - User profile management (tab)
+import React, { useState } from 'react';
 import {
     View,
     Text,
     StyleSheet,
-    TouchableOpacity,
     ScrollView,
-    ActivityIndicator,
     Alert,
     Image,
-    Animated,
+    TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { AnimatedInput } from '../components';
+import { ScreenHeader, AppButton, ErrorBanner, EmptyState } from '../components/ui';
 import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { clearGuestMode } from '../store/authSlice';
 import { useAuth, useUser } from '@clerk/clerk-expo';
 
 const ProfileScreen = ({ navigation }) => {
     const dispatch = useDispatch();
-    const { signOut } = useAuth();
+    const { isSignedIn, signOut } = useAuth();
     const { user } = useUser();
+    const { isGuest } = useSelector((state) => state.auth);
 
     const [isEditing, setIsEditing] = useState(false);
     const [displayName, setDisplayName] = useState(user?.firstName || user?.username || '');
@@ -31,24 +30,6 @@ const ProfileScreen = ({ navigation }) => {
     const [newPassword, setNewPassword] = useState('');
     const [localError, setLocalError] = useState('');
     const [isSaving, setIsSaving] = useState(false);
-
-    const saveScaleAnim = useRef(new Animated.Value(1)).current;
-
-    const handleSavePressIn = () => {
-        Animated.spring(saveScaleAnim, {
-            toValue: 0.95,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const handleSavePressOut = () => {
-        Animated.spring(saveScaleAnim, {
-            toValue: 1,
-            friction: 4,
-            tension: 40,
-            useNativeDriver: true,
-        }).start();
-    };
 
     const getInitials = (name) => {
         if (!name) return '?';
@@ -162,22 +143,41 @@ const ProfileScreen = ({ navigation }) => {
         );
     };
 
+    // Guest state - invite to sign in instead of showing account management
+    if (!isSignedIn || isGuest) {
+        return (
+            <SafeAreaView style={styles.container} edges={['top']}>
+                <ScreenHeader title="Profile" />
+                <View style={styles.guestWrap}>
+                    <EmptyState
+                        icon="person-circle-outline"
+                        title="You're browsing as a guest"
+                        subtitle="Sign in to save your scan history and keep your collection in sync"
+                        actionLabel="Sign In"
+                        onAction={() => navigation.navigate('Login')}
+                    />
+                    <AppButton
+                        title="Create Account"
+                        variant="secondary"
+                        onPress={() => navigation.navigate('Register')}
+                        style={styles.guestSecondary}
+                    />
+                </View>
+            </SafeAreaView>
+        );
+    }
+
     return (
-        <SafeAreaView style={styles.container}>
-            {/* Header */}
-            <View style={styles.header}>
-                <TouchableOpacity
-                    onPress={() => navigation.goBack()}
-                    style={styles.headerButton}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                >
-                    <Ionicons name="arrow-back" size={24} color={COLORS.textPrimary} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Profile</Text>
-                <TouchableOpacity onPress={handleLogout} style={styles.headerButton}>
-                    <Text style={styles.logoutText}>Logout</Text>
-                </TouchableOpacity>
-            </View>
+        <SafeAreaView style={styles.container} edges={['top']}>
+            <ScreenHeader
+                title="Profile"
+                right={{
+                    icon: 'log-out-outline',
+                    color: COLORS.error,
+                    onPress: handleLogout,
+                    accessibilityLabel: 'Logout',
+                }}
+            />
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -190,38 +190,40 @@ const ProfileScreen = ({ navigation }) => {
                         <Image source={{ uri: user.imageUrl }} style={styles.avatarImage} />
                     ) : (
                         <View style={styles.avatarCircle}>
-                            <Text style={styles.avatarText}>{getInitials(user?.firstName || user?.username)}</Text>
+                            <Text style={styles.avatarText}>
+                                {getInitials(user?.firstName || user?.username)}
+                            </Text>
                         </View>
                     )}
                     <Text style={styles.displayName}>{user?.firstName || user?.username}</Text>
                     {user?.username && <Text style={styles.username}>@{user?.username}</Text>}
-                    <Text style={styles.email}>{user?.primaryEmailAddress?.emailAddress}</Text>
+                    <Text style={styles.email}>
+                        {user?.primaryEmailAddress?.emailAddress}
+                    </Text>
                     <Text style={styles.memberSince}>
                         Member since {formatDate(user?.createdAt)}
                     </Text>
                 </View>
 
-                {/* Edit Profile Section */}
-                <View style={styles.editSection}>
+                {/* Account section */}
+                <View style={styles.card}>
                     <View style={styles.sectionHeader}>
                         <Text style={styles.sectionTitle}>
-                            {isEditing ? 'Edit Profile' : 'Profile Info'}
+                            {isEditing ? 'Edit Profile' : 'Account'}
                         </Text>
                         {!isEditing && (
-                            <TouchableOpacity onPress={() => setIsEditing(true)}>
+                            <TouchableOpacity
+                                onPress={() => setIsEditing(true)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Edit profile"
+                            >
                                 <Text style={styles.editButtonText}>Edit</Text>
                             </TouchableOpacity>
                         )}
                     </View>
 
-                    {localError ? (
-                        <View style={styles.errorBanner}>
-                            <Ionicons name="alert-circle" size={18} color={COLORS.error} />
-                            <Text style={styles.errorText}>{localError}</Text>
-                        </View>
-                    ) : null}
+                    <ErrorBanner message={localError} onDismiss={() => setLocalError('')} />
 
-                    {/* Display Name */}
                     <AnimatedInput
                         label="Display Name"
                         icon="text-outline"
@@ -232,7 +234,6 @@ const ProfileScreen = ({ navigation }) => {
                         maxLength={100}
                     />
 
-                    {/* Email (read-only) */}
                     <AnimatedInput
                         label="Email"
                         icon="mail-outline"
@@ -241,11 +242,11 @@ const ProfileScreen = ({ navigation }) => {
                         keyboardType="email-address"
                     />
 
-                    {/* Password Change (only in edit mode) */}
+                    {/* Password change (edit mode only) */}
                     {isEditing && user?.passwordEnabled && (
                         <>
                             <View style={styles.divider} />
-                            <Text style={styles.passwordSectionTitle}>Change Password</Text>
+                            <Text style={styles.subsectionTitle}>Change Password</Text>
 
                             <AnimatedInput
                                 label="Current Password"
@@ -267,52 +268,33 @@ const ProfileScreen = ({ navigation }) => {
                         </>
                     )}
 
-                    {/* Edit mode buttons */}
                     {isEditing && (
                         <View style={styles.editActions}>
-                            <TouchableOpacity
-                                style={styles.cancelButton}
+                            <AppButton
+                                title="Cancel"
                                 onPress={handleCancel}
-                            >
-                                <Text style={styles.cancelButtonText}>Cancel</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                                variant="secondary"
+                                style={styles.editButton}
+                            />
+                            <AppButton
+                                title="Save Changes"
                                 onPress={handleSave}
-                                onPressIn={handleSavePressIn}
-                                onPressOut={handleSavePressOut}
-                                disabled={isSaving}
-                                activeOpacity={0.9}
-                            >
-                                <Animated.View style={{ transform: [{ scale: saveScaleAnim }] }}>
-                                    <LinearGradient
-                                        colors={[COLORS.primary, COLORS.accent]}
-                                        start={{ x: 0, y: 0 }}
-                                        end={{ x: 1, y: 0 }}
-                                        style={[styles.saveButton, isSaving && styles.primaryButtonDisabled]}
-                                    >
-                                        {isSaving ? (
-                                            <ActivityIndicator color={COLORS.textInverse} size="small" />
-                                        ) : (
-                                            <Text style={styles.saveButtonText}>Save Changes</Text>
-                                        )}
-                                    </LinearGradient>
-                                </Animated.View>
-                            </TouchableOpacity>
+                                loading={isSaving}
+                                style={[styles.editButton, styles.saveButton]}
+                            />
                         </View>
-                    )}
-
-                    {/* Logout Button (non-edit mode) */}
-                    {!isEditing && (
-                        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-                            <Ionicons name="log-out-outline" size={20} color={COLORS.error} />
-                            <Text style={styles.logoutButtonText}>Logout</Text>
-                        </TouchableOpacity>
                     )}
                 </View>
 
-                {/* Danger Zone */}
+                {/* Danger zone */}
                 <View style={styles.dangerSection}>
-                    <TouchableOpacity onPress={handleDeleteAccount}>
+                    <TouchableOpacity
+                        onPress={handleDeleteAccount}
+                        style={styles.deleteRow}
+                        accessibilityRole="button"
+                        accessibilityLabel="Delete account"
+                    >
+                        <Ionicons name="trash-outline" size={18} color={COLORS.error} />
                         <Text style={styles.deleteAccountText}>Delete Account</Text>
                     </TouchableOpacity>
                 </View>
@@ -326,29 +308,14 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: COLORS.background,
     },
-    header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
+    guestWrap: {
+        flex: 1,
+        justifyContent: 'center',
         paddingHorizontal: SPACING.lg,
-        paddingTop: SPACING.md,
-        paddingBottom: SPACING.md,
-        backgroundColor: COLORS.surface,
-        borderBottomWidth: 1,
-        borderBottomColor: COLORS.surfaceAlt,
     },
-    headerButton: {
-        padding: SPACING.xs,
-    },
-    headerTitle: {
-        fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
-    },
-    logoutText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.error,
+    guestSecondary: {
+        marginTop: SPACING.sm,
+        alignSelf: 'stretch',
     },
     scrollContent: {
         paddingBottom: SPACING.xxl,
@@ -399,8 +366,12 @@ const styles = StyleSheet.create({
         color: COLORS.textTertiary,
         marginTop: SPACING.sm,
     },
-    editSection: {
-        paddingHorizontal: SPACING.lg,
+    card: {
+        marginHorizontal: SPACING.lg,
+        backgroundColor: COLORS.surface,
+        borderRadius: BORDER_RADIUS.lg,
+        padding: SPACING.lg,
+        ...SHADOWS.sm,
     },
     sectionHeader: {
         flexDirection: 'row',
@@ -410,100 +381,52 @@ const styles = StyleSheet.create({
     },
     sectionTitle: {
         fontSize: TYPOGRAPHY.sizes.lg,
+        fontWeight: '700',
+        color: COLORS.textPrimary,
+    },
+    subsectionTitle: {
+        fontSize: TYPOGRAPHY.sizes.md,
         fontWeight: '600',
         color: COLORS.textPrimary,
+        marginBottom: SPACING.md,
     },
     editButtonText: {
         fontSize: TYPOGRAPHY.sizes.md,
         fontWeight: '600',
         color: COLORS.primary,
     },
-    errorBanner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#FEE2E2',
-        borderRadius: BORDER_RADIUS.md,
-        padding: SPACING.md,
-        marginBottom: SPACING.md,
-        gap: SPACING.sm,
-    },
-    errorText: {
-        flex: 1,
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.error,
-    },
     divider: {
         height: 1,
-        backgroundColor: COLORS.surfaceAlt,
+        backgroundColor: COLORS.border,
         marginVertical: SPACING.lg,
-    },
-    passwordSectionTitle: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.md,
     },
     editActions: {
         flexDirection: 'row',
         gap: SPACING.md,
         marginTop: SPACING.md,
     },
-    cancelButton: {
+    editButton: {
         flex: 1,
-        borderRadius: BORDER_RADIUS.round,
-        paddingVertical: SPACING.md,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: COLORS.surfaceAlt,
-        backgroundColor: COLORS.surface,
-    },
-    cancelButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textSecondary,
     },
     saveButton: {
         flex: 2,
-        backgroundColor: COLORS.primary,
-        borderRadius: BORDER_RADIUS.round,
-        paddingVertical: SPACING.md,
-        alignItems: 'center',
-        ...SHADOWS.md,
-    },
-    primaryButtonDisabled: {
-        opacity: 0.7,
-    },
-    saveButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '700',
-        color: COLORS.textInverse,
-    },
-    logoutButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: SPACING.xl,
-        paddingVertical: SPACING.md,
-        backgroundColor: COLORS.surface,
-        borderRadius: BORDER_RADIUS.md,
-        borderWidth: 1,
-        borderColor: COLORS.error,
-        gap: SPACING.sm,
-    },
-    logoutButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.error,
     },
     dangerSection: {
         paddingHorizontal: SPACING.lg,
         paddingTop: SPACING.xl,
         alignItems: 'center',
     },
+    deleteRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: SPACING.sm,
+        padding: SPACING.sm,
+    },
     deleteAccountText: {
         fontSize: TYPOGRAPHY.sizes.sm,
         color: COLORS.error,
         opacity: 0.7,
+        fontWeight: '600',
     },
 });
 

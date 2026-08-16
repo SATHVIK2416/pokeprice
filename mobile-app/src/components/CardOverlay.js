@@ -1,18 +1,19 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Dimensions, Animated } from 'react-native';
-import { COLORS, CARD_ASPECT_RATIO, SPACING, TYPOGRAPHY } from '../utils/constants';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-
-// Calculate card overlay dimensions
-const OVERLAY_WIDTH = SCREEN_WIDTH * 0.8;
-const OVERLAY_HEIGHT = OVERLAY_WIDTH / CARD_ASPECT_RATIO;
+import { View, Text, StyleSheet, Animated, useWindowDimensions } from 'react-native';
+import { COLORS, CARD_ASPECT_RATIO, SPACING, TYPOGRAPHY, BORDER_RADIUS } from '../utils/constants';
 
 const CardOverlay = () => {
     const pulseAnim = useRef(new Animated.Value(0.5)).current;
+    const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+
+    // Card cutout dimensions, recalculated on rotation/resize
+    const overlayWidth = screenWidth * 0.8;
+    const overlayHeight = overlayWidth / CARD_ASPECT_RATIO;
+    const sideWidth = (screenWidth - overlayWidth) / 2;
+    const verticalOverlayHeight = (screenHeight - overlayHeight) / 2;
 
     useEffect(() => {
-        Animated.loop(
+        const loop = Animated.loop(
             Animated.sequence([
                 Animated.timing(pulseAnim, {
                     toValue: 1,
@@ -25,21 +26,23 @@ const CardOverlay = () => {
                     useNativeDriver: true,
                 }),
             ])
-        ).start();
+        );
+        loop.start();
+        return () => loop.stop();
     }, [pulseAnim]);
 
     return (
         <View style={styles.container} pointerEvents="none">
             {/* Top overlay */}
-            <View style={[styles.overlay, styles.overlayTop]} />
+            <View style={[styles.overlay, styles.overlayTop, { height: verticalOverlayHeight }]} />
 
             {/* Middle section with card cutout */}
-            <View style={styles.middleRow}>
+            <View style={[styles.middleRow, { height: overlayHeight }]}>
                 {/* Left overlay */}
-                <View style={[styles.overlay, styles.overlaySide]} />
+                <View style={[styles.overlay, styles.overlaySide, { width: sideWidth }]} />
 
                 {/* Card frame */}
-                <View style={styles.cardFrame}>
+                <View style={[styles.cardFrame, { width: overlayWidth }]}>
                     {/* Corner markers */}
                     <Animated.View style={[styles.corner, styles.cornerTopLeft, { opacity: pulseAnim }]} />
                     <Animated.View style={[styles.corner, styles.cornerTopRight, { opacity: pulseAnim }]} />
@@ -48,11 +51,11 @@ const CardOverlay = () => {
                 </View>
 
                 {/* Right overlay */}
-                <View style={[styles.overlay, styles.overlaySide]} />
+                <View style={[styles.overlay, styles.overlaySide, { width: sideWidth }]} />
             </View>
 
             {/* Bottom overlay with instruction */}
-            <View style={[styles.overlay, styles.overlayBottom]}>
+            <View style={[styles.overlay, styles.overlayBottom, { height: verticalOverlayHeight }]}>
                 <View style={styles.instructionContainer}>
                     <Text style={styles.instructionText}>
                         Align your Pokémon card within the frame
@@ -80,29 +83,25 @@ const styles = StyleSheet.create({
         top: 0,
         left: 0,
         right: 0,
-        height: (SCREEN_HEIGHT - OVERLAY_HEIGHT) / 2,
     },
     overlayBottom: {
         position: 'absolute',
         bottom: 0,
         left: 0,
         right: 0,
-        height: (SCREEN_HEIGHT - OVERLAY_HEIGHT) / 2,
+        alignItems: 'center',
     },
     middleRow: {
         flexDirection: 'row',
-        height: OVERLAY_HEIGHT,
     },
     overlaySide: {
-        width: (SCREEN_WIDTH - OVERLAY_WIDTH) / 2,
-        height: OVERLAY_HEIGHT,
+        height: '100%',
     },
     cardFrame: {
-        width: OVERLAY_WIDTH,
-        height: OVERLAY_HEIGHT,
+        height: '100%',
         borderWidth: 2,
         borderColor: COLORS.primary,
-        borderRadius: 12,
+        borderRadius: BORDER_RADIUS.md,
         position: 'relative',
     },
     corner: {
@@ -116,7 +115,7 @@ const styles = StyleSheet.create({
         borderTopWidth: CORNER_THICKNESS,
         borderLeftWidth: CORNER_THICKNESS,
         borderColor: COLORS.primary,
-        borderTopLeftRadius: 12,
+        borderTopLeftRadius: BORDER_RADIUS.md,
     },
     cornerTopRight: {
         top: -CORNER_THICKNESS,
@@ -124,7 +123,7 @@ const styles = StyleSheet.create({
         borderTopWidth: CORNER_THICKNESS,
         borderRightWidth: CORNER_THICKNESS,
         borderColor: COLORS.primary,
-        borderTopRightRadius: 12,
+        borderTopRightRadius: BORDER_RADIUS.md,
     },
     cornerBottomLeft: {
         bottom: -CORNER_THICKNESS,
@@ -132,7 +131,7 @@ const styles = StyleSheet.create({
         borderBottomWidth: CORNER_THICKNESS,
         borderLeftWidth: CORNER_THICKNESS,
         borderColor: COLORS.primary,
-        borderBottomLeftRadius: 12,
+        borderBottomLeftRadius: BORDER_RADIUS.md,
     },
     cornerBottomRight: {
         bottom: -CORNER_THICKNESS,
@@ -140,7 +139,7 @@ const styles = StyleSheet.create({
         borderBottomWidth: CORNER_THICKNESS,
         borderRightWidth: CORNER_THICKNESS,
         borderColor: COLORS.primary,
-        borderBottomRightRadius: 12,
+        borderBottomRightRadius: BORDER_RADIUS.md,
     },
     instructionContainer: {
         marginTop: SPACING.xl,

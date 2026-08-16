@@ -150,3 +150,29 @@ export const SHADOWS = {
     },
 };
 
+// Motion - shared animation feel across the app
+export const MOTION = {
+    pressScale: 0.97,
+    spring: { tension: 300, friction: 20, useNativeDriver: true },
+    springGentle: { tension: 150, friction: 20, useNativeDriver: true },
+    duration: {
+        fast: 150,
+        normal: 250,
+        slow: 400,
+    },
+};
+
+// Skeleton loading placeholders
+export const SKELETON = {
+    base: '#E9EDF2',
+    highlight: '#F6F8FA',
+};
+
+// Icon sizes
+export const ICON_SIZES = {
+    sm: 16,
+    md: 20,
+    lg: 24,
+    xl: 32,
+};
+
