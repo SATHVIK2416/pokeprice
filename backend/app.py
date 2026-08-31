@@ -3,7 +3,7 @@ PokéPrice API — Production-Grade Pokémon Card Classification Backend
 
 Pipeline:
     1. Card Localization & Warp   (OpenCV contour detection)
-    2. Classification             (ConvNeXt V2 Tiny, top-5 predictions)
+    2. Classification             (ConvNeXt V2 Tiny / Atto, top-5 predictions)
     3. OCR Verification           (EasyOCR card name / number)
     4. Price Lookup               (Pokémon TCG API / TCGdex)
 
@@ -17,19 +17,21 @@ Endpoints:
 import logging
 import sys
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from config import get_settings
-from database import engine, Base
+from database import Base, engine
 
 # ── Import route modules (triggers router registration) ──────────────
 from routes import auth_router, scan_router
 
 # ── Import all ORM models so Base.metadata.create_all finds them ─────
-import models.user   # noqa: F401
-import models.card   # noqa: F401 — registers Card, Price, ScanLog
+import models.card  # noqa: F401 — registers Card, Price, ScanLog
+import models.user  # noqa: F401
 
 # ──────────────────────────────────────────────────────────────────────
 # Logging
@@ -60,7 +62,7 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     logger.info("Database tables verified.")
 
-    # Pre-load the pipeline (lazy, triggered on first /scan request)
+    # Model path resolution
     logger.info("Model will be loaded on first scan request.")
     logger.info("Model path: %s", settings.resolve_model_path())
 
@@ -74,7 +76,7 @@ async def lifespan(app: FastAPI):
 # FastAPI app
 # ──────────────────────────────────────────────────────────────────────
 
-_is_prod = settings.APP_ENV.lower() in ("production", "prod")
+_is_prod: bool = settings.APP_ENV.lower() in ("production", "prod")
 
 app = FastAPI(
     title=settings.APP_TITLE,
@@ -90,7 +92,7 @@ app = FastAPI(
 
 # ── Security headers ─────────────────────────────────────────────────
 @app.middleware("http")
-async def security_headers(request, call_next):
+async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -100,6 +102,7 @@ async def security_headers(request, call_next):
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
     return response
+
 
 # ── CORS ─────────────────────────────────────────────────────────────
 app.add_middleware(
@@ -120,7 +123,8 @@ app.include_router(scan_router)
 # ──────────────────────────────────────────────────────────────────────
 
 @app.get("/")
-def root():
+def root() -> dict[str, Any]:
+    """Root endpoint indicating service health and version."""
     if _is_prod:
         return {"name": settings.APP_TITLE, "status": "running"}
     return {
@@ -128,4 +132,4 @@ def root():
         "version": settings.APP_VERSION,
         "status": "running",
         "docs": "/docs",
-    }
+    }

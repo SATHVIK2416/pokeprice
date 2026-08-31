@@ -12,9 +12,8 @@ This is the "tiebreaker" step in the classification pipeline:
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional, Pattern
 
-import cv2
 import numpy as np
 
 logger = logging.getLogger(__name__)
@@ -26,7 +25,7 @@ _easyocr_reader = None
 # characters and basic punctuation found on trading cards. This reduces
 # the search space, speeds up inference, and prevents hallucination of
 # obscure symbols from card artwork.
-OCR_ALLOWLIST = (
+OCR_ALLOWLIST: str = (
     "0123456789"
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     "abcdefghijklmnopqrstuvwxyz"
@@ -61,12 +60,12 @@ def _get_reader(use_gpu: bool = True):
     return _easyocr_reader
 
 
-@dataclass
+@dataclass(slots=True)
 class OCRResult:
     """Parsed OCR output from a card image."""
 
     success: bool
-    card_name: Optional[str] = None         # extracted from top region
+    card_name: Optional[str] = None          # extracted from top region
     card_number: Optional[str] = None        # e.g. "4/102"
     set_number: Optional[str] = None         # e.g. "102" from "4/102"
     card_number_in_set: Optional[str] = None # e.g. "4" from "4/102"
@@ -84,21 +83,21 @@ class OCRVerifier:
     Extract card name and number from a flattened card image using EasyOCR.
 
     The card is divided into three horizontal bands:
-        - Top 20%:   Card name / Pokémon name
+        - Top 22%:   Card name / Pokémon name
         - Middle 60%: Artwork (ignored)
-        - Bottom 20%: Set number and card number (e.g. "4/102")
+        - Bottom 18%: Set number and card number (e.g. "4/102")
 
     The extracted text is cleaned and normalised before returning.
     """
 
     # Card number pattern: matches "4/102", "004/102", "XY-123", "BW45", etc.
-    CARD_NUMBER_PATTERN = re.compile(
-        r"(?:NO\.?\s*)?(\d{1,4})\s*/\s*(\d{1,4})",  # "4/102" or "004/102"
+    CARD_NUMBER_PATTERN: Pattern = re.compile(
+        r"(?:NO\.?\s*)?(\d{1,4})\s*/\s*(\d{1,4})",
         re.IGNORECASE,
     )
-    # Alternate: promo-style numbering "SM45", "BW-P 123", etc.
-    PROMO_NUMBER_PATTERN = re.compile(
-        r"(?:NO\.?\s*)?([A-Z]{2,4}[- ]?\d{1,4})",
+    # Alternate: promo-style numbering "SM45", "BW-P 123", "SWSH020", etc.
+    PROMO_NUMBER_PATTERN: Pattern = re.compile(
+        r"(?:NO\.?\s*)?([A-Z]{1,5}(?:-[A-Z]{1,3})?[- ]?\d{1,4})",
         re.IGNORECASE,
     )
 
@@ -122,16 +121,22 @@ class OCRVerifier:
         Returns:
             OCRResult with extracted fields.
         """
-        if image is None or image.size == 0:
+        if image is None or not isinstance(image, np.ndarray) or image.size == 0 or len(image.shape) < 2:
             return OCRResult(success=False, error="Empty image")
 
         h, w = image.shape[:2]
+        if h == 0 or w == 0:
+            return OCRResult(success=False, error="Empty image")
 
         # ── Define regions of interest ─────────────────────────────
-        # Top band: card name (top 22%)
-        top_region = image[0 : int(h * 0.22), :, :]
-        # Bottom band: card number (bottom 18%)
-        bottom_region = image[int(h * 0.82) : h, :, :]
+        top_h = int(h * 0.22)
+        bottom_h = int(h * 0.82)
+        if len(image.shape) == 3:
+            top_region = image[0:top_h, :, :]
+            bottom_region = image[bottom_h:h, :, :]
+        else:
+            top_region = image[0:top_h, :]
+            bottom_region = image[bottom_h:h, :]
 
         try:
             reader = self.reader
@@ -153,14 +158,17 @@ class OCRVerifier:
         except Exception:
             bottom_results = []
 
-        raw_lines = top_results + bottom_results
+        raw_lines = [str(t) for t in top_results + bottom_results]
         logger.debug("OCR raw lines: %s", raw_lines)
 
         # ── Parse card name from top region ────────────────────────
         card_name = None
         if top_results:
             # Take the longest non-numeric line as the card name
-            candidates = [t.strip() for t in top_results if t.strip() and not t.strip().isdigit()]
+            candidates = [
+                str(t).strip() for t in top_results
+                if str(t).strip() and not str(t).strip().isdigit()
+            ]
             if candidates:
                 card_name = max(candidates, key=len)
                 # Clean up common OCR artifacts
@@ -171,8 +179,8 @@ class OCRVerifier:
         set_number = None
         card_number_in_set = None
 
-        for text in bottom_results:
-            text = text.strip()
+        for text_item in bottom_results:
+            text = str(text_item).strip()
 
             # Try "4/102" style
             match = self.CARD_NUMBER_PATTERN.search(text)
@@ -209,9 +217,9 @@ class OCRVerifier:
 
     def cross_reference(
         self,
-        predictions: list[dict],    # from ClassificationResult.to_dict()
+        predictions: list[dict[str, Any]],    # from ClassificationResult.to_dict()
         ocr_result: OCRResult,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         """
         Boost prediction confidences based on OCR evidence.
 
@@ -228,7 +236,7 @@ class OCRVerifier:
         if not ocr_result.success or not predictions:
             return predictions
 
-        rescored = []
+        rescored: list[dict[str, Any]] = []
         ocr_name = (ocr_result.card_name or "").lower().replace(" ", "")
         ocr_number = (ocr_result.card_number or "").lower().replace("/", "-").replace(" ", "")
 
@@ -245,9 +253,13 @@ class OCRVerifier:
                 bonus += 0.20
             elif ocr_result.card_number_in_set and f"-{ocr_result.card_number_in_set.lower()}-" in f"-{cls}-":
                 bonus += 0.20
+            elif "/" in (ocr_result.card_number or ""):
+                num_part = (ocr_result.card_number or "").split("/")[0].strip().lower()
+                if num_part and f"-{num_part}-" in f"-{cls}-":
+                    bonus += 0.20
 
-            # Apply bonus (capped)
-            new_conf = min(pred["confidence"] + bonus, 1.0)
+            # Apply bonus (capped at 1.0)
+            new_conf = min(float(pred["confidence"]) + bonus, 1.0)
             rescored.append(
                 {
                     "rank": pred["rank"],
@@ -263,3 +275,4 @@ class OCRVerifier:
             p["rank"] = i + 1
 
         return rescored
+

@@ -2,8 +2,7 @@
 
 import json
 import logging
-import time
-from typing import Optional
+from typing import Any, Optional
 
 import cv2
 import numpy as np
@@ -16,29 +15,29 @@ from middleware.rate_limiter import rate_limit_scan
 from models.card import ScanLog
 from models.user import User
 from schemas.card import (
+    CardInfo,
     HealthResponse,
     ModelInfoResponse,
-    PredictionItem,
-    ScanResponse,
-    CardInfo,
     OCRInfo,
+    PredictionItem,
     PriceInfo,
+    ScanResponse,
 )
-from services.pipeline import ScanPipeline
+from services.pipeline import ScanPipeline, ScanResult
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/scan", tags=["Scanning"])
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024
 """Hard cap on uploaded scan images (guards against memory DoS)."""
 
-_IMAGE_MAGIC_PREFIXES = (
-    b"\xff\xd8\xff",      # JPEG
+_IMAGE_MAGIC_PREFIXES: tuple[bytes, ...] = (
+    b"\xff\xd8\xff",        # JPEG
     b"\x89PNG\r\n\x1a\n",  # PNG
-    b"BM",                # BMP
-    b"GIF87a", b"GIF89a",  # GIF
-    b"II*\x00", b"MM\x00*",  # TIFF
+    b"BM",                  # BMP
+    b"GIF87a", b"GIF89a",   # GIF
+    b"II*\x00", b"MM\x00*", # TIFF
 )
 
 # ──────────────────────────────────────────────────────────────────────
@@ -56,7 +55,7 @@ def get_pipeline() -> ScanPipeline:
 
         settings = get_settings()
         _pipeline = ScanPipeline(
-            model_path=settings.MODEL_PATH,
+            model_path=str(settings.resolve_model_path()),
             use_gpu=settings.USE_GPU,
             localizer_output_size=(
                 settings.LOCALIZER_OUTPUT_WIDTH,
@@ -84,6 +83,7 @@ def health_check():
             ocr_available=pipeline.ocr._reader is not None,
         )
     except Exception as exc:
+        logger.debug("Health check degraded: %s", exc)
         return HealthResponse(
             status="degraded",
             model_loaded=False,
@@ -142,11 +142,15 @@ async def scan_card(
     """
     # ── Enforce upload size cap before reading the body ────────
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large. Max size is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
-        )
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"File too large. Max size is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+                )
+        except ValueError:
+            pass
 
     # ── Validate file type ──────────────────────────────────────
     if not file.content_type or not file.content_type.startswith("image/"):
@@ -172,7 +176,7 @@ async def scan_card(
 
     if len(contents) > MAX_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=413,
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"File too large. Max size is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
         )
 
@@ -194,7 +198,7 @@ async def scan_card(
 
     # ── Run pipeline ────────────────────────────────────────────
     pipeline = get_pipeline()
-    result = pipeline.scan(image, db=db if include_price else None)
+    result: ScanResult = pipeline.scan(image, db=db if include_price else None)
 
     # ── Log scan to database ────────────────────────────────────
     _log_scan(db, result, current_user)
@@ -202,12 +206,12 @@ async def scan_card(
     # ── Build response ──────────────────────────────────────────
     class_label = result.final_card_name
     card_name = class_label
-    set_name = None
-    card_number = None
+    set_name: Optional[str] = None
+    card_number: Optional[str] = None
 
     if class_label and "_" in class_label:
         prefix, name_part = class_label.split("_", 1)
-        card_name = name_part.replace("-", " ").replace("_", " ")
+        card_name = name_part.replace("-", " ").replace("_", " ").strip()
         if "-" in prefix:
             # Split from right in case set_id contains a hyphen
             set_id, num_part = prefix.rsplit("-", 1)
@@ -236,7 +240,7 @@ async def scan_card(
             card_number=result.ocr_card_number,
         ),
         price=PriceInfo(
-            market_usd=round(result.price_usd, 2) if result.price_usd else None,
+            market_usd=round(result.price_usd, 2) if result.price_usd is not None else None,
             currency=result.price_currency,
         ),
         total_time_ms=round(result.total_time_ms, 1),
@@ -250,11 +254,13 @@ async def scan_card(
 # ──────────────────────────────────────────────────────────────────────
 
 def _log_scan(
-    db: Session,
-    result,
+    db: Optional[Session],
+    result: ScanResult,
     user: Optional[User],
 ) -> None:
     """Persist scan results to the scan_logs table for analytics."""
+    if db is None:
+        return
     try:
         log_entry = ScanLog(
             user_id=user.id if user else None,
@@ -279,3 +285,4 @@ def _log_scan(
     except Exception as exc:
         logger.warning("Failed to log scan (non-fatal): %s", exc)
         db.rollback()
+

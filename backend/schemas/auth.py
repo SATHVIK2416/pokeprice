@@ -1,7 +1,9 @@
 """Pydantic schemas for authentication and user profiles."""
-from pydantic import BaseModel
-from typing import Optional
+
 from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict
 
 
 class UserResponse(BaseModel):
@@ -14,9 +16,9 @@ class UserResponse(BaseModel):
     created_at: datetime
     last_login: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True  # SQLAlchemy 2.0 compatibility
+    model_config = ConfigDict(from_attributes=True)
 
 
 class MessageResponse(BaseModel):
     message: str
+

@@ -15,19 +15,20 @@ degradation at each step.
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
+from sqlalchemy.orm import Session
 
 from .card_localizer import CardLocalizer, LocalizationResult
 from .classifier import CardClassifier, ClassificationResult
-from .ocr_verifier import OCRVerifier, OCRResult
-from .price_service import PriceService, PriceInfo
+from .ocr_verifier import OCRResult, OCRVerifier
+from .price_service import PriceInfo, PriceService
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(slots=True)
 class ScanResult:
     """Complete output from a single card scan."""
 
@@ -41,7 +42,7 @@ class ScanResult:
     localizer_confidence: float = 0.0
 
     # ── Step 2: Classification (raw model output) ──────────────
-    top_predictions: list[dict] = field(default_factory=list)
+    top_predictions: list[dict[str, Any]] = field(default_factory=list)
 
     # ── Step 3: OCR verification ───────────────────────────────
     ocr_success: bool = False
@@ -49,7 +50,7 @@ class ScanResult:
     ocr_card_number: Optional[str] = None
 
     # ── Step 4: Resolved predictions (post-OCR boost) ──────────
-    resolved_predictions: list[dict] = field(default_factory=list)
+    resolved_predictions: list[dict[str, Any]] = field(default_factory=list)
     final_card_name: Optional[str] = None
     final_confidence: float = 0.0
 
@@ -58,8 +59,8 @@ class ScanResult:
     price_currency: str = "USD"
     price_source: str = "unknown"
 
-    def to_response(self) -> dict:
-        """Convert to the API response format."""
+    def to_response(self) -> dict[str, Any]:
+        """Convert to the API response dictionary format."""
         return {
             "success": self.success,
             "total_time_ms": round(self.total_time_ms, 1),
@@ -89,7 +90,7 @@ class ScanPipeline:
             model_path="model/card_model_final.pt",
             use_gpu=True,
         )
-        result = pipeline.scan(image_bytes)
+        result = pipeline.scan(image_array)
     """
 
     def __init__(
@@ -108,7 +109,7 @@ class ScanPipeline:
         """
         logger.info("Initializing ScanPipeline …")
 
-        self.top_k = top_k
+        self.top_k: int = top_k
 
         # Step 1: Localizer
         self.localizer = CardLocalizer(
@@ -134,7 +135,7 @@ class ScanPipeline:
     def scan(
         self,
         image: np.ndarray,
-        db=None,
+        db: Optional[Session] = None,
     ) -> ScanResult:
         """
         Run the full scan pipeline on an input image.
@@ -153,7 +154,7 @@ class ScanPipeline:
         # Step 1: Card Localization & Warp
         # ──────────────────────────────────────────────────────────
         logger.debug("Step 1: Localizing card …")
-        loc = self.localizer.localize(image)
+        loc: LocalizationResult = self.localizer.localize(image)
         result.localizer_success = loc.success
         result.localizer_confidence = loc.confidence
 
@@ -170,7 +171,7 @@ class ScanPipeline:
         # ──────────────────────────────────────────────────────────
         logger.debug("Step 2: Classifying card …")
         try:
-            cls_result = self.classifier.classify(warped, top_k=self.top_k)
+            cls_result: ClassificationResult = self.classifier.classify(warped, top_k=self.top_k)
             result.top_predictions = cls_result.to_dict(k=self.top_k)
         except Exception as exc:
             result.error = f"Classification failed: {exc}"
@@ -182,7 +183,7 @@ class ScanPipeline:
         # Step 3: OCR Verification
         # ──────────────────────────────────────────────────────────
         logger.debug("Step 3: Running OCR verification …")
-        ocr_result = self.ocr.extract(warped)
+        ocr_result: OCRResult = self.ocr.extract(warped)
         result.ocr_success = ocr_result.success
         result.ocr_card_name = ocr_result.card_name
         result.ocr_card_number = ocr_result.card_number
@@ -214,7 +215,7 @@ class ScanPipeline:
         logger.debug("Step 5: Looking up price for %s …", result.final_card_name)
         clean_name = self._extract_clean_name(result.final_card_name)
         try:
-            price_info = self.price_service.get_price(clean_name, db=db)
+            price_info: PriceInfo = self.price_service.get_price(clean_name, db=db)
             result.price_usd = price_info.market_price
             result.price_currency = price_info.currency
             result.price_source = price_info.source
@@ -242,10 +243,13 @@ class ScanPipeline:
 
         Returns just the card name portion.
         """
-        # Split on the last underscore or dash after the set prefix
+        if not class_label:
+            return ""
+        # Split on the underscore after the set prefix
         parts = class_label.replace(" ", "_").split("_")
         if len(parts) > 1:
             # Drop the set prefix (e.g. "base1-4")
             name_parts = parts[1:]
-            return " ".join(name_parts).replace("-", " ")
-        return class_label.replace("_", " ").replace("-", " ")
+            return " ".join(name_parts).replace("-", " ").strip()
+        return class_label.replace("_", " ").replace("-", " ").strip()
+

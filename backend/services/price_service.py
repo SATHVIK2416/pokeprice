@@ -13,15 +13,19 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from sqlalchemy.orm import Session
+
+from config import get_settings
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(slots=True)
 class PriceInfo:
     """Price data for a single card."""
 
@@ -40,24 +44,47 @@ class PriceService:
 
     Usage:
         service = PriceService()
-        price = service.get_price("Charizard", card_id="base4-4")
+        price = service.get_price("Charizard", card_tcgdex_id="base4-4")
     """
 
-    POKEMON_TCG_API = "https://api.pokemontcg.io/v2"
-    TCGDEX_API = "https://api.tcgdex.net/v2/en"
+    POKEMON_TCG_API: str = "https://api.pokemontcg.io/v2"
+    TCGDEX_API: str = "https://api.tcgdex.net/v2/en"
 
-    # Cache TTL: 6 hours
+    # Default rate limiting: 250ms interval between requests
+    MIN_INTERVAL: float = 0.25
+
+    def __init__(self, cache_ttl_seconds: Optional[int] = None):
+        if cache_ttl_seconds is not None:
+            self.cache_ttl_seconds = cache_ttl_seconds
+        else:
+            try:
+                self.cache_ttl_seconds = get_settings().PRICE_CACHE_TTL_MINUTES * 60
+            except Exception:
+                self.cache_ttl_seconds = 6 * 3600
+
+        self._last_request_time: float = 0.0
+        self._session = requests.Session()
+        
+        # Configure connection pool with retry strategy for transient errors
+        retries = Retry(
+            total=2,
+            backoff_factor=0.3,
+            status_forcelist=[500, 502, 503, 504],
+            raise_on_status=False,
+        )
+        adapter = HTTPAdapter(max_retries=retries, pool_connections=10, pool_maxsize=10)
+        self._session.mount("https://", adapter)
+        self._session.mount("http://", adapter)
+
+    # Class-level alias for backward compatibility
     CACHE_TTL_SECONDS = 6 * 3600
-
-    # Rate limiting
-    _last_request_time: float = 0.0
-    MIN_INTERVAL = 0.25  # seconds between requests
 
     def get_price(
         self,
         card_name: str,
         db: Optional[Session] = None,
         card_tcgdex_id: Optional[str] = None,
+        card_id: Optional[str] = None,
     ) -> PriceInfo:
         """
         Get the current market price for a card.
@@ -68,10 +95,13 @@ class PriceService:
             card_name: Human-readable card name (e.g. "Charizard").
             db: SQLAlchemy session for cache lookup (optional).
             card_tcgdex_id: TCGdex card ID for direct API lookup (optional).
+            card_id: Alias for card_tcgdex_id (optional).
 
         Returns:
             PriceInfo with market price data.
         """
+        target_card_id = card_tcgdex_id or card_id
+
         # ── Check database cache ──────────────────────────────────
         if db is not None:
             cached = self._check_cache(db, card_name)
@@ -86,8 +116,8 @@ class PriceService:
             return price
 
         # ── Try TCGdex API ────────────────────────────────────────
-        if card_tcgdex_id:
-            price = self._fetch_from_tcgdex(card_tcgdex_id)
+        if target_card_id:
+            price = self._fetch_from_tcgdex(target_card_id)
             if price.market_price is not None:
                 price.source = "tcgdex"
                 self._update_cache(db, price)
@@ -109,7 +139,7 @@ class PriceService:
             # Search by name
             url = f"{self.POKEMON_TCG_API}/cards"
             params = {"q": f'name:"{card_name}"', "pageSize": 5}
-            resp = requests.get(url, params=params, timeout=15)
+            resp = self._session.get(url, params=params, timeout=15)
             resp.raise_for_status()
             data = resp.json().get("data", [])
 
@@ -145,7 +175,7 @@ class PriceService:
         self._rate_limit()
         try:
             url = f"{self.TCGDEX_API}/cards/{card_id}"
-            resp = requests.get(url, timeout=15)
+            resp = self._session.get(url, timeout=15)
             resp.raise_for_status()
             card_data = resp.json()
 
@@ -196,11 +226,15 @@ class PriceService:
                 .first()
             )
 
-            if entry is None:
+            if entry is None or entry.last_updated is None:
                 return None
 
-            age = (datetime.now(timezone.utc) - entry.last_updated).total_seconds()
-            if age > self.CACHE_TTL_SECONDS:
+            last_updated = entry.last_updated
+            if last_updated.tzinfo is None:
+                last_updated = last_updated.replace(tzinfo=timezone.utc)
+
+            age = (datetime.now(timezone.utc) - last_updated).total_seconds()
+            if age > self.cache_ttl_seconds:
                 return None  # stale
 
             return PriceInfo(
@@ -252,3 +286,4 @@ class PriceService:
             logger.debug("Failed to update price cache for %s: %s", price.card_name, exc)
             if db:
                 db.rollback()
+

@@ -12,8 +12,9 @@ Model format: torch.save checkpoint containing:
 """
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional, Union
 
 import numpy as np
 import torch
@@ -24,13 +25,13 @@ from torchvision import transforms
 logger = logging.getLogger(__name__)
 
 
+@dataclass(slots=True)
 class Prediction:
     """Single class prediction."""
 
-    def __init__(self, class_name: str, confidence: float, rank: int):
-        self.class_name = class_name
-        self.confidence = confidence
-        self.rank = rank
+    class_name: str
+    confidence: float
+    rank: int
 
     def __repr__(self) -> str:
         return f"Prediction({self.class_name!r}, {self.confidence:.4f}, rank={self.rank})"
@@ -40,8 +41,10 @@ class ClassificationResult:
     """Top-K classification output."""
 
     def __init__(self, predictions: list[Prediction]):
-        self.predictions = sorted(predictions, key=lambda p: p.confidence, reverse=True)
-        self.top = self.predictions[0] if self.predictions else None
+        self.predictions: list[Prediction] = sorted(
+            predictions, key=lambda p: p.confidence, reverse=True
+        )
+        self.top: Optional[Prediction] = self.predictions[0] if self.predictions else None
 
     @property
     def top_class(self) -> Optional[str]:
@@ -51,9 +54,13 @@ class ClassificationResult:
     def top_confidence(self) -> float:
         return self.top.confidence if self.top else 0.0
 
-    def to_dict(self, k: int = 5) -> list[dict]:
+    def to_dict(self, k: int = 5) -> list[dict[str, Any]]:
         return [
-            {"rank": p.rank, "class": p.class_name, "confidence": round(p.confidence, 4)}
+            {
+                "rank": p.rank,
+                "class": p.class_name,
+                "confidence": round(p.confidence, 4),
+            }
             for p in self.predictions[:k]
         ]
 
@@ -68,12 +75,12 @@ class CardClassifier:
     """
 
     # Default normalization (ImageNet stats, same as training)
-    MEAN = [0.485, 0.456, 0.406]
-    STD = [0.229, 0.224, 0.225]
+    MEAN = (0.485, 0.456, 0.406)
+    STD = (0.229, 0.224, 0.225)
 
     def __init__(
         self,
-        model_path: str,
+        model_path: Union[str, Path],
         device: Optional[str] = None,
         half_precision: bool = True,
     ):
@@ -110,7 +117,9 @@ class CardClassifier:
                 "timm is required for model inference. Install with: pip install timm"
             )
 
-        checkpoint = torch.load(self.model_path, map_location=self.device, weights_only=False)
+        checkpoint = torch.load(
+            self.model_path, map_location=self.device, weights_only=False
+        )
 
         # Extract metadata
         self.classes = checkpoint.get("classes", [])
@@ -121,7 +130,12 @@ class CardClassifier:
             raise ValueError("Checkpoint does not contain 'classes' list")
 
         num_classes = len(self.classes)
-        logger.info("Model: %s | Image size: %d | Classes: %d", self.model_name, self.image_size, num_classes)
+        logger.info(
+            "Model: %s | Image size: %d | Classes: %d",
+            self.model_name,
+            self.image_size,
+            num_classes,
+        )
 
         # Build model
         self.model = timm.create_model(
@@ -151,7 +165,7 @@ class CardClassifier:
     @torch.no_grad()
     def classify(
         self,
-        image,
+        image: Union[Image.Image, np.ndarray],
         top_k: int = 5,
     ) -> ClassificationResult:
         """
@@ -164,8 +178,13 @@ class CardClassifier:
         Returns:
             ClassificationResult with top-K predictions.
         """
+        if self.model is None or self.transform is None:
+            raise RuntimeError("Model is not loaded.")
+
         # Convert numpy array to PIL if needed
         if isinstance(image, np.ndarray):
+            if image.size == 0 or len(image.shape) < 2:
+                raise ValueError("Image array is empty or has invalid dimensions")
             image = Image.fromarray(image)
 
         if not isinstance(image, Image.Image):
@@ -181,7 +200,8 @@ class CardClassifier:
         outputs = self.model(tensor)
         probs = F.softmax(outputs, dim=1)
 
-        topk_probs, topk_indices = torch.topk(probs, min(top_k, len(self.classes)), dim=1)
+        k = min(top_k, len(self.classes))
+        topk_probs, topk_indices = torch.topk(probs, k, dim=1)
 
         predictions = []
         for i in range(topk_indices.size(1)):
@@ -200,3 +220,4 @@ class CardClassifier:
     @property
     def is_loaded(self) -> bool:
         return self.model is not None and len(self.classes) > 0
+

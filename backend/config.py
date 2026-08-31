@@ -3,10 +3,12 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Application configuration loaded from environment variables."""
+
     # ── Database ────────────────────────────────────────────────
     DATABASE_URL: str
 
@@ -53,16 +55,23 @@ class Settings(BaseSettings):
     APP_TITLE: str = "PokéPrice API"
     APP_VERSION: str = "2.0.0"
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     def resolve_model_path(self) -> Path:
         """Resolve the model path relative to the backend directory."""
+        path = Path(self.MODEL_PATH)
+        if path.is_absolute():
+            return path.resolve()
         base = Path(__file__).resolve().parent
-        return (base / self.MODEL_PATH).resolve()
+        return (base / path).resolve()
 
 
 @lru_cache()
 def get_settings() -> Settings:
+    """Return a cached singleton Settings instance."""
     return Settings()
+

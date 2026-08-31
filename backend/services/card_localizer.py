@@ -18,7 +18,7 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(slots=True)
 class LocalizationResult:
     """Result of card localization attempt."""
 
@@ -47,15 +47,15 @@ class CardLocalizer:
     """
 
     # Output dimensions for the flattened card (aspect ratio 5:7)
-    DEFAULT_OUTPUT_WIDTH = 500
-    DEFAULT_OUTPUT_HEIGHT = 700
+    DEFAULT_OUTPUT_WIDTH: int = 500
+    DEFAULT_OUTPUT_HEIGHT: int = 700
 
     # Canny thresholds
-    CANNY_LOW = 50
-    CANNY_HIGH = 150
+    CANNY_LOW: int = 50
+    CANNY_HIGH: int = 150
 
     # Minimum contour area as fraction of image area
-    MIN_AREA_FRACTION = 0.05
+    MIN_AREA_FRACTION: float = 0.05
 
     def __init__(
         self,
@@ -75,15 +75,25 @@ class CardLocalizer:
         Returns:
             LocalizationResult with the warped card or an error.
         """
-        if image is None or image.size == 0:
+        if image is None or not isinstance(image, np.ndarray) or image.size == 0 or len(image.shape) < 2:
             return LocalizationResult(success=False, error="Empty image")
 
-        original = image.copy()
-        img_h, img_w = original.shape[:2]
+        img_h, img_w = image.shape[:2]
+        if img_h == 0 or img_w == 0:
+            return LocalizationResult(success=False, error="Empty image")
+
         min_area = img_w * img_h * self.MIN_AREA_FRACTION
 
         # ── Step 1: Preprocess ───────────────────────────────────
-        gray = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY)
+        if len(image.shape) == 3 and image.shape[2] == 4:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
+        elif len(image.shape) == 3 and image.shape[2] >= 3:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        elif len(image.shape) == 3 and image.shape[2] == 1:
+            gray = image[:, :, 0].copy()
+        else:
+            gray = image.copy()
+
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
 
         # ── Step 2: Edge detection ───────────────────────────────
@@ -118,16 +128,14 @@ class CardLocalizer:
             peri = cv2.arcLength(contour, True)
 
             # Try polygon approximation at multiple epsilon values
-            for eps_factor in [0.02, 0.03, 0.04, 0.05]:
+            for eps_factor in (0.02, 0.03, 0.04, 0.05):
                 approx = cv2.approxPolyDP(contour, eps_factor * peri, True)
 
-                if len(approx) == 4:
-                    # Found a quadrilateral — is it convex?
-                    if cv2.isContourConvex(approx):
-                        if area > best_area:
-                            best_area = area
-                            best_corners = approx.reshape(4, 2)
-                    break  # Found quad at this epsilon, move to next contour
+                if len(approx) == 4 and cv2.isContourConvex(approx):
+                    if area > best_area:
+                        best_area = area
+                        best_corners = approx.reshape(4, 2)
+                    break  # Found quad for this contour
 
         if best_corners is None:
             return LocalizationResult(
@@ -143,19 +151,25 @@ class CardLocalizer:
         # ── Step 6: Perspective transform ────────────────────────
         dst_pts = np.array(
             [
-                [0, 0],
-                [self.output_width - 1, 0],
-                [self.output_width - 1, self.output_height - 1],
-                [0, self.output_height - 1],
+                [0.0, 0.0],
+                [float(self.output_width - 1), 0.0],
+                [float(self.output_width - 1), float(self.output_height - 1)],
+                [0.0, float(self.output_height - 1)],
             ],
             dtype=np.float32,
         )
 
         matrix = cv2.getPerspectiveTransform(ordered.astype(np.float32), dst_pts)
-        warped = cv2.warpPerspective(original, matrix, (self.output_width, self.output_height))
+        warped = cv2.warpPerspective(image, matrix, (self.output_width, self.output_height))
 
-        # Convert to RGB if needed
-        if len(warped.shape) == 3 and warped.shape[2] == 3:
+        # Convert to standard 3-channel RGB format
+        if len(warped.shape) == 2:
+            warped = cv2.cvtColor(warped, cv2.COLOR_GRAY2RGB)
+        elif len(warped.shape) == 3 and warped.shape[2] == 1:
+            warped = cv2.cvtColor(warped, cv2.COLOR_GRAY2RGB)
+        elif len(warped.shape) == 3 and warped.shape[2] == 4:
+            warped = cv2.cvtColor(warped, cv2.COLOR_BGRA2RGB)
+        elif len(warped.shape) == 3 and warped.shape[2] == 3:
             warped = cv2.cvtColor(warped, cv2.COLOR_BGR2RGB)
 
         # ── Step 7: Compute confidence ───────────────────────────
@@ -181,16 +195,18 @@ class CardLocalizer:
         Returns:
             (4, 2) array of ordered points.
         """
-        # Sum and diff for ordering
-        s = corners.sum(axis=1)      # x + y
-        d = np.diff(corners, axis=1)  # x - y
+        # Sort cyclically around centroid to guarantee 4 unique vertices in order
+        center = corners.mean(axis=0)
+        angles = np.arctan2(corners[:, 1] - center[1], corners[:, 0] - center[0])
+        order = np.argsort(angles)
+        sorted_corners = corners[order]
 
-        tl = corners[np.argmin(s)]    # smallest sum  → top-left
-        br = corners[np.argmax(s)]    # largest sum   → bottom-right
-        tr = corners[np.argmin(d)]    # smallest diff → top-right
-        bl = corners[np.argmax(d)]    # largest diff  → bottom-left
+        # Anchor starting at the top-left vertex (minimum sum of x + y)
+        sums = sorted_corners.sum(axis=1)
+        tl_idx = int(np.argmin(sums))
+        ordered = np.roll(sorted_corners, -tl_idx, axis=0)
 
-        return np.array([tl, tr, br, bl], dtype=np.float32)
+        return ordered.astype(np.float32)
 
     def _compute_confidence(
         self,
@@ -218,17 +234,17 @@ class CardLocalizer:
                 score -= 0.1
 
         # Penalty for non-rectangular shapes (aspect ratio)
-        width_top = np.linalg.norm(corners[1] - corners[0])
-        width_bottom = np.linalg.norm(corners[2] - corners[3])
-        height_left = np.linalg.norm(corners[3] - corners[0])
-        height_right = np.linalg.norm(corners[2] - corners[1])
+        width_top = float(np.linalg.norm(corners[1] - corners[0]))
+        width_bottom = float(np.linalg.norm(corners[2] - corners[3]))
+        height_left = float(np.linalg.norm(corners[3] - corners[0]))
+        height_right = float(np.linalg.norm(corners[2] - corners[1]))
 
-        avg_w = (width_top + width_bottom) / 2
-        avg_h = (height_left + height_right) / 2
+        avg_w = (width_top + width_bottom) / 2.0
+        avg_h = (height_left + height_right) / 2.0
 
         if avg_h > 0:
             aspect = avg_w / avg_h
-            expected = 5.0 / 7.0  # Pokémon card aspect ratio
+            expected = 5.0 / 7.0  # Pokémon card aspect ratio (0.714)
             ratio_diff = abs(aspect - expected) / expected
             if ratio_diff > 0.5:
                 score -= 0.2
@@ -236,8 +252,9 @@ class CardLocalizer:
                 score -= 0.1
 
         # Penalty for very small card
-        img_area = img_w * img_h
-        if area / img_area < 0.10:
+        img_area = float(img_w * img_h)
+        if img_area > 0 and (area / img_area) < 0.10:
             score -= 0.1
 
         return max(0.0, min(1.0, score))
+
