@@ -2,9 +2,37 @@
 import { API_BASE_URL, API_ENDPOINTS, TIMEOUTS } from '../utils/constants';
 
 let tokenProvider = null;
+let activeXhr = null;
 
 export const setApiTokenProvider = (providerFn) => {
     tokenProvider = providerFn;
+};
+
+export const clearApiTokenProvider = () => {
+    tokenProvider = null;
+};
+
+export const cancelScan = () => {
+    try {
+        activeXhr?.abort();
+    } catch (_) {
+        // ignore
+    } finally {
+        activeXhr = null;
+    }
+};
+
+const getAuthHeader = async (fresh = false) => {
+    if (!tokenProvider) return null;
+    try {
+        const token = fresh
+            ? await tokenProvider({ skipCache: true })
+            : await tokenProvider();
+        return token ? `Bearer ${token}` : null;
+    } catch (e) {
+        if (typeof __DEV__ !== "undefined" && __DEV__) console.warn('Failed to get clerk token:', e?.message || e);
+        return null;
+    }
 };
 
 /**
@@ -17,12 +45,22 @@ export const setApiTokenProvider = (providerFn) => {
  */
 export const scanCard = async (imageUri, onProgress = () => { }) => {
     try {
+        const _isTest = typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'test';
+        if (typeof __DEV__ !== "undefined" && !__DEV__ && !_isTest && String(API_BASE_URL).startsWith('http://')) {
+            return {
+                success: false,
+                error: 'Insecure API URL in production build.',
+                code: 'CONFIG_ERROR',
+            };
+        }
         const formData = new FormData();
 
-        // Extract filename and MIME type from URI
-        const filename = imageUri.split('/').pop() || 'card.jpg';
+        // Extract filename and MIME type from URI (strip query params first)
+        const cleanUri = String(imageUri).split('?')[0];
+        const filename = cleanUri.split('/').pop() || 'card.jpg';
         const match = /\.(\w+)$/.exec(filename);
-        const type = match ? `image/${match[1]}` : 'image/jpeg';
+        const ext = (match?.[1] || 'jpg').toLowerCase();
+        const type = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
 
         formData.append('file', {
             uri: imageUri,
@@ -32,6 +70,7 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
 
         return new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
+            activeXhr = xhr;
 
             xhr.upload.onprogress = (event) => {
                 if (event.lengthComputable) {
@@ -40,7 +79,38 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
                 }
             };
 
-            xhr.onload = () => {
+            const cleanup = () => {
+                if (activeXhr === xhr) activeXhr = null;
+            };
+
+            xhr.onload = async () => {
+                // Clerk tokens expire quickly — retry once with a fresh token.
+                if (xhr.status === 401 && !xhr._retried) {
+                    xhr._retried = true;
+                    const fresh = await getAuthHeader(true);
+                    if (fresh) {
+                        const retry = new XMLHttpRequest();
+                        activeXhr = retry;
+                        retry.upload.onprogress = xhr.upload.onprogress;
+                        retry.onload = xhr.onload;
+                        retry.onerror = xhr.onerror;
+                        retry.ontimeout = xhr.ontimeout;
+                        retry.open('POST', `${API_BASE_URL}${API_ENDPOINTS.SCAN}`);
+                        retry.timeout = TIMEOUTS.UPLOAD;
+                        retry.setRequestHeader('Accept', 'application/json');
+                        retry.setRequestHeader('Authorization', fresh);
+                        retry.send(formData);
+                        return;
+                    }
+                    cleanup();
+                    reject({
+                        success: false,
+                        error: 'Authentication required. Please log in.',
+                        code: 'UNAUTHORIZED',
+                    });
+                    return;
+                }
+                cleanup();
                 if (xhr.status >= 200 && xhr.status < 300) {
                     try {
                         const response = JSON.parse(xhr.responseText);
@@ -120,6 +190,7 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
             };
 
             xhr.onerror = () => {
+                cleanup();
                 reject({
                     success: false,
                     error: 'Network error. Please check your connection.',
@@ -128,10 +199,20 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
             };
 
             xhr.ontimeout = () => {
+                cleanup();
                 reject({
                     success: false,
                     error: 'Request timed out. Please try again.',
                     code: 'TIMEOUT',
+                });
+            };
+
+            xhr.onabort = () => {
+                cleanup();
+                reject({
+                    success: false,
+                    error: 'Scan cancelled.',
+                    code: 'CANCELLED',
                 });
             };
 
@@ -142,14 +223,8 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
 
             const sendRequest = async () => {
                 try {
-                    if (tokenProvider) {
-                        const token = await tokenProvider();
-                        if (token) {
-                            xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-                        }
-                    }
-                } catch (e) {
-                    console.warn('Failed to get clerk token:', e);
+                    const header = await getAuthHeader(false);
+                    if (header) xhr.setRequestHeader('Authorization', header);
                 } finally {
                     xhr.send(formData);
                 }
@@ -164,3 +239,4 @@ export const scanCard = async (imageUri, onProgress = () => { }) => {
         };
     }
 };
+

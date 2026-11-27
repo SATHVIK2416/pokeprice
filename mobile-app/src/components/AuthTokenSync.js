@@ -1,17 +1,22 @@
 import { useEffect } from 'react';
 import { useAuth } from '@clerk/clerk-expo';
-import { setApiTokenProvider } from '../services/apiService';
+import { setApiTokenProvider, clearApiTokenProvider } from '../services/apiService';
 
 export default function AuthTokenSync() {
-    const { getToken } = useAuth();
+    const { getToken, isSignedIn } = useAuth();
 
     useEffect(() => {
-        setApiTokenProvider(getToken);
+        if (isSignedIn) {
+            setApiTokenProvider(getToken);
+        } else {
+            // Avoid sending a stale token once after sign-out.
+            clearApiTokenProvider();
+        }
 
         return () => {
-            setApiTokenProvider(null);
+            clearApiTokenProvider();
         };
-    }, [getToken]);
+    }, [getToken, isSignedIn]);
 
     return null;
 }

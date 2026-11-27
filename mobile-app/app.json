@@ -1,17 +1,22 @@
 {
   "expo": {
-    "name": "pokeprice",
+    "name": "PokéPrice",
     "slug": "pokeprice",
     "version": "1.0.0",
     "scheme": "pokeprice",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#F6F4EF",
+      "dark": {
+        "image": "./assets/splash-icon.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#0E0F12"
+      }
     },
     "ios": {
       "bundleIdentifier": "com.sathvik.pokeprice",
@@ -21,7 +26,7 @@
       "package": "com.sathvik.pokeprice",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#F6F4EF"
       }
     },
     "web": {

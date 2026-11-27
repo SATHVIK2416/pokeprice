@@ -10,13 +10,8 @@ export const store = configureStore({
         history: historyReducer,
         auth: authReducer,
     },
-    middleware: (getDefaultMiddleware) =>
-        getDefaultMiddleware({
-            serializableCheck: {
-                // Ignore paths that may contain non-serializable values
-                ignoredPaths: ['scan.currentImage'],
-            },
-        }),
+    // currentImage is a string URI (serializable); keep the default
+    // serializable check enabled to catch real non-serializable leaks.
 });
 
 export default store;

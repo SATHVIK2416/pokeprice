@@ -6,12 +6,21 @@ import {
     clearScanHistory,
 } from '../services/storageService';
 
+const genId = () => {
+    try {
+        // eslint-disable-next-line global-require
+        const uuid = require('react-native-uuid').default || require('react-native-uuid');
+        if (uuid?.v4) return uuid.v4();
+    } catch (_) { /* fallback below */ }
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
 // Async thunk for loading history
 export const loadHistory = createAsyncThunk(
     'history/loadHistory',
-    async (_, { rejectWithValue }) => {
+    async (userId, { rejectWithValue }) => {
         try {
-            const history = await getScanHistory();
+            const history = await getScanHistory(userId);
             return history;
         } catch (error) {
             return rejectWithValue(error.message || 'Failed to load history');
@@ -22,13 +31,16 @@ export const loadHistory = createAsyncThunk(
 // Async thunk for deleting a scan
 export const deleteScan = createAsyncThunk(
     'history/deleteScan',
-    async (scanId, { rejectWithValue }) => {
+    async ({ scanId, userId }, { rejectWithValue }) => {
+        // Back-compat: allow plain string id.
+        const id = typeof scanId === 'string' ? scanId : scanId?.scanId;
+        const uid = typeof scanId === 'object' ? scanId?.userId : userId;
         try {
-            const result = await deleteScanFromHistory(scanId);
+            const result = await deleteScanFromHistory(id, uid);
             if (!result.success) {
                 throw new Error(result.error);
             }
-            return scanId;
+            return id;
         } catch (error) {
             return rejectWithValue(error.message || 'Failed to delete scan');
         }
@@ -38,9 +50,9 @@ export const deleteScan = createAsyncThunk(
 // Async thunk for clearing all history
 export const clearHistory = createAsyncThunk(
     'history/clearHistory',
-    async (_, { rejectWithValue }) => {
+    async (userId, { rejectWithValue }) => {
         try {
-            const result = await clearScanHistory();
+            const result = await clearScanHistory(userId);
             if (!result.success) {
                 throw new Error(result.error);
             }
@@ -54,6 +66,7 @@ export const clearHistory = createAsyncThunk(
 const initialState = {
     items: [],
     isLoading: false,
+    hasLoaded: false,
     error: null,
     selectedScan: null,
 };
@@ -62,12 +75,13 @@ const historySlice = createSlice({
     name: 'history',
     initialState,
     reducers: {
-        // Add a new scan to history (optimistic update)
+        // Add a new scan to history (persisted entry already has id/timestamp)
         addScanToHistory: (state, action) => {
+            const payload = action.payload || {};
             state.items.unshift({
-                id: Date.now().toString(),
-                timestamp: new Date().toISOString(),
-                ...action.payload,
+                id: payload.id || genId(),
+                timestamp: payload.timestamp || new Date().toISOString(),
+                ...payload,
             });
         },
 
@@ -95,10 +109,12 @@ const historySlice = createSlice({
             })
             .addCase(loadHistory.fulfilled, (state, action) => {
                 state.isLoading = false;
+                state.hasLoaded = true;
                 state.items = action.payload;
             })
             .addCase(loadHistory.rejected, (state, action) => {
                 state.isLoading = false;
+                state.hasLoaded = true;
                 state.error = action.payload;
             })
             // Delete scan

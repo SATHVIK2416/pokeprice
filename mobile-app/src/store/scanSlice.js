@@ -1,15 +1,21 @@
 // Redux slice for scan state management
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { scanCard } from '../services/apiService';
-import { preprocessImage } from '../services/imageService';
+import { scanCard, cancelScan } from '../services/apiService';
+import { preprocessImage, validateImage } from '../services/imageService';
 import { saveScanToHistory } from '../services/storageService';
+import { addScanToHistory } from './historySlice';
 
 
 // Async thunk for scanning a card
 export const performScan = createAsyncThunk(
     'scan/performScan',
-    async ({ imageUri }, { dispatch, rejectWithValue }) => {
+    async ({ imageUri, userId }, { dispatch, rejectWithValue }) => {
         try {
+            // Validate before any heavy work (size, type, HEIC).
+            const validation = await validateImage(imageUri);
+            if (!validation.valid) {
+                throw new Error(validation.error || 'Invalid image');
+            }
             // Preprocess the image
             dispatch(setStatus('preprocessing'));
             const processedImage = await preprocessImage(imageUri);
@@ -27,16 +33,42 @@ export const performScan = createAsyncThunk(
             );
 
             if (!result.success) {
+                // CANCELLED is user-initiated — keep idle instead of error state.
+                if (result.code === 'CANCELLED') {
+                    dispatch(resetScan());
+                    return rejectWithValue('__CANCELLED__');
+                }
                 throw new Error(result.error || 'Scan failed');
             }
 
-            // Auto-save to history
-            await saveScanToHistory(result.data);
+            // Auto-save to history + update Redux so UI is not stale.
+            const saved = await saveScanToHistory(result.data, userId);
+            if (saved.success && saved.entry) {
+                dispatch(addScanToHistory(saved.entry));
+            } else {
+                // Fallback optimistic update if persistence failed.
+                dispatch(addScanToHistory(result.data));
+            }
 
             return result.data;
         } catch (error) {
-            return rejectWithValue(error.message || 'Unknown error occurred');
+            if (
+                error?.message === '__CANCELLED__' ||
+                error === '__CANCELLED__' ||
+                error?.code === 'CANCELLED'
+            ) {
+                return rejectWithValue('__CANCELLED__');
+            }
+            return rejectWithValue(error?.error || error?.message || 'Unknown error occurred');
         }
+    }
+);
+
+export const cancelActiveScan = createAsyncThunk(
+    'scan/cancelActiveScan',
+    async (_, { dispatch }) => {
+        cancelScan();
+        dispatch(resetScan());
     }
 );
 
@@ -106,6 +138,12 @@ const scanSlice = createSlice({
                 state.uploadProgress = 100;
             })
             .addCase(performScan.rejected, (state, action) => {
+                if (action.payload === '__CANCELLED__') {
+                    state.status = 'idle';
+                    state.error = null;
+                    state.uploadProgress = 0;
+                    return;
+                }
                 state.status = 'error';
                 state.error = action.payload || 'An error occurred';
             });
