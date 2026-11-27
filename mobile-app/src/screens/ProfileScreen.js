@@ -1,61 +1,200 @@
-// Profile Screen - User profile management (tab)
-import React, { useState } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    ScrollView,
-    Alert,
-    Image,
-    TouchableOpacity,
-} from 'react-native';
+// Profile Screen - Collector account sheet, guest auth entry, and theme preferences
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { AnimatedInput } from '../components';
-import { ScreenHeader, AppButton, ErrorBanner, EmptyState } from '../components/ui';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
 import { useDispatch, useSelector } from 'react-redux';
-import { clearGuestMode } from '../store/authSlice';
 import { useAuth, useUser } from '@clerk/clerk-expo';
+import { AnimatedInput } from '../components';
+import {
+    AppButton,
+    AppIcon,
+    EmptyState,
+    ErrorBanner,
+    PressableScale,
+    ScreenHeader,
+    useToast,
+} from '../components/ui';
+import { useHaptics } from '../hooks/useHaptics';
+import { clearGuestMode } from '../store/authSlice';
+import { clearHistory } from '../store/historySlice';
+import { clearApiTokenProvider } from '../services/apiService';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../utils/constants';
+import { useTheme } from '../utils/theme';
+
+const THEME_OPTIONS = [
+    { key: 'system', label: 'System', icon: 'smartphone' },
+    { key: 'light', label: 'Light', icon: 'sun' },
+    { key: 'dark', label: 'Dark', icon: 'moon' },
+];
+
+const getInitials = (name) => {
+    if (!name || typeof name !== 'string' || !name.trim()) return null;
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) {
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return parts[0].substring(0, 2).toUpperCase();
+};
+
+const formatDate = (date) => {
+    if (!date) return '—';
+    const parsed = new Date(date);
+    if (Number.isNaN(parsed.getTime())) return '—';
+    return parsed.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+    });
+};
+
+const AppearanceCard = ({ mode, colorScheme, colors, onSelect }) => {
+    const activeSummary =
+        mode === 'system'
+            ? `System (${colorScheme === 'dark' ? 'Dark' : 'Light'})`
+            : mode === 'dark'
+            ? 'Dark'
+            : 'Light';
+
+    return (
+        <View
+            style={[
+                styles.sheetCard,
+                {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                },
+            ]}
+        >
+            <View style={styles.sheetHeader}>
+                <Text style={[styles.microLabel, { color: colors.textTertiary }]}>
+                    APPEARANCE
+                </Text>
+                <Text style={[styles.appearanceStatus, { color: colors.textSecondary }]}>
+                    {activeSummary}
+                </Text>
+            </View>
+
+            <View
+                style={[
+                    styles.segmentedTrack,
+                    {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: colors.border,
+                    },
+                ]}
+            >
+                {THEME_OPTIONS.map((option) => {
+                    const selected = mode === option.key;
+                    return (
+                        <PressableScale
+                            key={option.key}
+                            onPress={() => onSelect(option.key)}
+                            style={[
+                                styles.segmentItem,
+                                selected && {
+                                    backgroundColor: colors.surface,
+                                    borderColor: colors.borderStrong,
+                                    borderWidth: 1,
+                                },
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            accessibilityLabel={`${option.label} theme`}
+                        >
+                            <AppIcon
+                                name={option.icon}
+                                size={15}
+                                color={selected ? colors.primaryText : colors.textTertiary}
+                            />
+                            <Text
+                                style={[
+                                    styles.segmentLabel,
+                                    {
+                                        color: selected
+                                            ? colors.textPrimary
+                                            : colors.textSecondary,
+                                        fontFamily: selected
+                                            ? TYPOGRAPHY.fontFamily.bold
+                                            : TYPOGRAPHY.fontFamily.medium,
+                                    },
+                                ]}
+                            >
+                                {option.label}
+                            </Text>
+                        </PressableScale>
+                    );
+                })}
+            </View>
+        </View>
+    );
+};
+
+const LedgerRow = ({ label, value, mono = false, first = false, colors }) => (
+    <View
+        style={[
+            styles.ledgerRow,
+            !first && { borderTopWidth: 1, borderTopColor: colors.border },
+        ]}
+    >
+        <Text style={[styles.ledgerLabel, { color: colors.textSecondary }]}>
+            {label}
+        </Text>
+        <Text
+            style={[
+                styles.ledgerValue,
+                mono && styles.ledgerValueMono,
+                { color: colors.textPrimary },
+            ]}
+            numberOfLines={1}
+        >
+            {value || '—'}
+        </Text>
+    </View>
+);
 
 const ProfileScreen = ({ navigation }) => {
     const dispatch = useDispatch();
+    const haptics = useHaptics();
+    const toast = useToast();
+    const { colors, mode, colorScheme, setThemeMode } = useTheme();
     const { isSignedIn, signOut } = useAuth();
     const { user } = useUser();
     const { isGuest } = useSelector((state) => state.auth);
 
     const [isEditing, setIsEditing] = useState(false);
-    const [displayName, setDisplayName] = useState(user?.firstName || user?.username || '');
+    const [displayName, setDisplayName] = useState(
+        user?.firstName || user?.username || ''
+    );
     const [currentPassword, setCurrentPassword] = useState('');
     const [newPassword, setNewPassword] = useState('');
     const [localError, setLocalError] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+    const [confirmAction, setConfirmAction] = useState(null); // 'logout' | 'delete' | null
+    const [isProcessingAction, setIsProcessingAction] = useState(false);
 
-    const getInitials = (name) => {
-        if (!name) return '?';
-        const parts = name.trim().split(/\s+/);
-        if (parts.length >= 2) {
-            return (parts[0][0] + parts[1][0]).toUpperCase();
+    useEffect(() => {
+        if (!isEditing) {
+            setDisplayName(user?.firstName || user?.username || '');
         }
-        return name.substring(0, 2).toUpperCase();
-    };
+    }, [user?.firstName, user?.username, isEditing]);
 
-    const formatDate = (date) => {
-        if (!date) return 'N/A';
-        return new Date(date).toLocaleDateString('en-US', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-        });
+    const handleSelectTheme = (nextMode) => {
+        haptics.selection();
+        setThemeMode(nextMode);
     };
 
     const handleSave = async () => {
         setLocalError('');
+        let didUpdate = false;
 
-        if (displayName.trim() && displayName.trim() !== (user?.firstName || user?.username)) {
+        if (
+            displayName.trim() &&
+            displayName.trim() !== (user?.firstName || user?.username)
+        ) {
             setIsSaving(true);
             try {
                 await user?.update({ firstName: displayName.trim() });
+                didUpdate = true;
             } catch (err) {
                 setLocalError(err.errors?.[0]?.message || 'Failed to update name');
                 setIsSaving(false);
@@ -81,6 +220,7 @@ const ProfileScreen = ({ navigation }) => {
                 });
                 setCurrentPassword('');
                 setNewPassword('');
+                didUpdate = true;
             } catch (err) {
                 setLocalError(err.errors?.[0]?.message || 'Failed to update password');
                 setIsSaving(false);
@@ -90,9 +230,13 @@ const ProfileScreen = ({ navigation }) => {
         }
 
         setIsEditing(false);
+        if (didUpdate) {
+            haptics.success();
+            toast('Profile updated', 'success');
+        }
     };
 
-    const handleCancel = () => {
+    const handleCancelEdit = () => {
         setDisplayName(user?.firstName || user?.username || '');
         setCurrentPassword('');
         setNewPassword('');
@@ -100,205 +244,446 @@ const ProfileScreen = ({ navigation }) => {
         setIsEditing(false);
     };
 
-    const handleLogout = () => {
-        Alert.alert(
-            'Logout',
-            'Are you sure you want to logout?',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Logout',
-                    style: 'destructive',
-                    onPress: async () => {
-                        dispatch(clearGuestMode());
-                        await signOut();
-                        navigation.replace('Login');
-                    },
-                },
-            ],
-        );
+    const executeLogout = async () => {
+        setIsProcessingAction(true);
+        try {
+            if (user?.id) {
+                await dispatch(clearHistory(user.id)).unwrap?.().catch(() => {});
+            }
+        } catch (_) {
+            /* non-fatal */
+        }
+        dispatch(clearGuestMode());
+        clearApiTokenProvider();
+        try {
+            await signOut();
+        } finally {
+            setIsProcessingAction(false);
+            setConfirmAction(null);
+        }
+        navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
     };
 
-    const handleDeleteAccount = () => {
-        Alert.alert(
-            'Delete Account',
-            'This will permanently delete your account. Are you sure?',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            dispatch(clearGuestMode());
-                            await user?.delete();
-                            navigation.replace('Login');
-                        } catch (e) {
-                            Alert.alert('Error', 'Failed to delete account');
-                            console.error(e);
-                        }
-                    },
-                },
-            ],
-        );
+    const executeDeleteAccount = async () => {
+        setIsProcessingAction(true);
+        try {
+            if (user?.id) {
+                await dispatch(clearHistory(user.id)).unwrap?.().catch(() => {});
+            }
+            dispatch(clearGuestMode());
+            clearApiTokenProvider();
+            await user?.delete();
+            setIsProcessingAction(false);
+            setConfirmAction(null);
+            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+        } catch (e) {
+            setIsProcessingAction(false);
+            setConfirmAction(null);
+            toast('Failed to delete account', 'error');
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.warn('Delete account failed:', e?.message);
+            }
+        }
     };
 
-    // Guest state - invite to sign in instead of showing account management
+    // Guest state — invite to sign in + allow theme switching
     if (!isSignedIn || isGuest) {
         return (
-            <SafeAreaView style={styles.container} edges={['top']}>
-                <ScreenHeader title="Profile" />
-                <View style={styles.guestWrap}>
-                    <EmptyState
-                        icon="person-circle-outline"
-                        title="You're browsing as a guest"
-                        subtitle="Sign in to save your scan history and keep your collection in sync"
-                        actionLabel="Sign In"
-                        onAction={() => navigation.navigate('Login')}
+            <SafeAreaView
+                style={[styles.container, { backgroundColor: colors.background }]}
+                edges={['top']}
+            >
+                <ScreenHeader title="Profile" style={styles.constrained} />
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.guestScroll}
+                >
+                    <View
+                        style={[
+                            styles.sheetCard,
+                            styles.guestCard,
+                            {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.border,
+                            },
+                        ]}
+                    >
+                        <EmptyState
+                            icon="user"
+                            title="You're browsing as a guest"
+                            subtitle="Sign in to save your scan history and keep your collection in sync"
+                            actionLabel="Sign In"
+                            actionVariant="primary"
+                            onAction={() => navigation.navigate('Login')}
+                            style={styles.guestEmpty}
+                        />
+                        <AppButton
+                            title="Create Account"
+                            variant="secondary"
+                            size="md"
+                            onPress={() => navigation.navigate('Register')}
+                            style={styles.guestSecondary}
+                        />
+                    </View>
+
+                    <AppearanceCard
+                        mode={mode}
+                        colorScheme={colorScheme}
+                        colors={colors}
+                        onSelect={handleSelectTheme}
                     />
-                    <AppButton
-                        title="Create Account"
-                        variant="secondary"
-                        onPress={() => navigation.navigate('Register')}
-                        style={styles.guestSecondary}
-                    />
-                </View>
+                </ScrollView>
             </SafeAreaView>
         );
     }
 
+    const resolvedName = user?.firstName || user?.username || 'Collector';
+    const initials = getInitials(user?.firstName || user?.username);
+    const primaryEmail = user?.primaryEmailAddress?.emailAddress || '';
+
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
+        <SafeAreaView
+            style={[styles.container, { backgroundColor: colors.background }]}
+            edges={['top']}
+        >
             <ScreenHeader
                 title="Profile"
+                style={styles.constrained}
                 right={{
-                    icon: 'log-out-outline',
-                    color: COLORS.error,
-                    onPress: handleLogout,
-                    accessibilityLabel: 'Logout',
+                    icon: 'log-out',
+                    color: colors.error,
+                    onPress: () => {
+                        haptics.selection();
+                        setConfirmAction('logout');
+                    },
+                    accessibilityLabel: 'Sign out',
                 }}
             />
 
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.scrollContent}
-                keyboardShouldPersistTaps="handled"
+            <KeyboardAvoidingView
+                style={styles.container}
+                behavior={Platform.OS === 'web' ? undefined : 'padding'}
             >
-                {/* Avatar + User Info */}
-                <View style={styles.profileSection}>
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.scrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
+                {/* Collector Identity Header */}
+                <View style={styles.identityBlock}>
                     {user?.imageUrl ? (
-                        <Image source={{ uri: user.imageUrl }} style={styles.avatarImage} />
+                        <Image
+                            source={{ uri: user.imageUrl }}
+                            style={[
+                                styles.avatarImage,
+                                { borderColor: colors.borderStrong },
+                            ]}
+                        />
                     ) : (
-                        <View style={styles.avatarCircle}>
-                            <Text style={styles.avatarText}>
-                                {getInitials(user?.firstName || user?.username)}
-                            </Text>
+                        <View
+                            style={[
+                                styles.avatarFallback,
+                                {
+                                    backgroundColor: colors.surfaceAlt,
+                                    borderColor: colors.borderStrong,
+                                },
+                            ]}
+                        >
+                            {initials ? (
+                                <Text
+                                    style={[
+                                        styles.avatarInitials,
+                                        { color: colors.textPrimary },
+                                    ]}
+                                >
+                                    {initials}
+                                </Text>
+                            ) : (
+                                <AppIcon
+                                    name="user"
+                                    size={30}
+                                    color={colors.textSecondary}
+                                />
+                            )}
                         </View>
                     )}
-                    <Text style={styles.displayName}>{user?.firstName || user?.username}</Text>
-                    {user?.username && <Text style={styles.username}>@{user?.username}</Text>}
-                    <Text style={styles.email}>
-                        {user?.primaryEmailAddress?.emailAddress}
+
+                    <Text style={[styles.displayName, { color: colors.textPrimary }]}>
+                        {resolvedName}
                     </Text>
-                    <Text style={styles.memberSince}>
-                        Member since {formatDate(user?.createdAt)}
+                    {primaryEmail ? (
+                        <Text style={[styles.email, { color: colors.textSecondary }]}>
+                            {primaryEmail}
+                        </Text>
+                    ) : null}
+                    <Text style={[styles.memberSince, { color: colors.textTertiary }]}>
+                        MEMBER SINCE {formatDate(user?.createdAt).toUpperCase()}
                     </Text>
                 </View>
 
-                {/* Account section */}
-                <View style={styles.card}>
-                    <View style={styles.sectionHeader}>
-                        <Text style={styles.sectionTitle}>
-                            {isEditing ? 'Edit Profile' : 'Account'}
+                {/* Inline Confirmation Sheet (Sign Out / Delete Account) */}
+                {confirmAction === 'logout' ? (
+                    <View
+                        style={[
+                            styles.sheetCard,
+                            {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.borderStrong,
+                            },
+                        ]}
+                    >
+                        <Text style={[styles.confirmTitle, { color: colors.textPrimary }]}>
+                            Sign out of PokéPrice?
                         </Text>
-                        {!isEditing && (
-                            <TouchableOpacity
-                                onPress={() => setIsEditing(true)}
-                                accessibilityRole="button"
-                                accessibilityLabel="Edit profile"
-                            >
-                                <Text style={styles.editButtonText}>Edit</Text>
-                            </TouchableOpacity>
-                        )}
-                    </View>
-
-                    <ErrorBanner message={localError} onDismiss={() => setLocalError('')} />
-
-                    <AnimatedInput
-                        label="Display Name"
-                        icon="text-outline"
-                        placeholder="Your display name"
-                        value={displayName}
-                        onChangeText={setDisplayName}
-                        editable={isEditing}
-                        maxLength={100}
-                    />
-
-                    <AnimatedInput
-                        label="Email"
-                        icon="mail-outline"
-                        value={user?.primaryEmailAddress?.emailAddress}
-                        editable={false}
-                        keyboardType="email-address"
-                    />
-
-                    {/* Password change (edit mode only) */}
-                    {isEditing && user?.passwordEnabled && (
-                        <>
-                            <View style={styles.divider} />
-                            <Text style={styles.subsectionTitle}>Change Password</Text>
-
-                            <AnimatedInput
-                                label="Current Password"
-                                icon="lock-closed-outline"
-                                placeholder="Enter current password"
-                                value={currentPassword}
-                                onChangeText={setCurrentPassword}
-                                isPassword={true}
-                            />
-
-                            <AnimatedInput
-                                label="New Password"
-                                icon="lock-closed-outline"
-                                placeholder="Enter new password"
-                                value={newPassword}
-                                onChangeText={setNewPassword}
-                                isPassword={true}
-                            />
-                        </>
-                    )}
-
-                    {isEditing && (
-                        <View style={styles.editActions}>
+                        <Text
+                            style={[
+                                styles.confirmSubtitle,
+                                { color: colors.textSecondary },
+                            ]}
+                        >
+                            Scans cached for this account will be cleared from this device.
+                        </Text>
+                        <View style={styles.confirmActions}>
                             <AppButton
                                 title="Cancel"
-                                onPress={handleCancel}
                                 variant="secondary"
-                                style={styles.editButton}
+                                size="sm"
+                                onPress={() => setConfirmAction(null)}
+                                style={styles.confirmBtn}
                             />
                             <AppButton
-                                title="Save Changes"
-                                onPress={handleSave}
-                                loading={isSaving}
-                                style={[styles.editButton, styles.saveButton]}
+                                title="Sign Out"
+                                variant="danger"
+                                size="sm"
+                                loading={isProcessingAction}
+                                onPress={executeLogout}
+                                style={styles.confirmBtn}
+                            />
+                        </View>
+                    </View>
+                ) : null}
+
+                {confirmAction === 'delete' ? (
+                    <View
+                        style={[
+                            styles.sheetCard,
+                            {
+                                backgroundColor: colors.errorSubtle,
+                                borderColor: colors.error,
+                            },
+                        ]}
+                    >
+                        <Text style={[styles.confirmTitle, { color: colors.textPrimary }]}>
+                            Delete your account permanently?
+                        </Text>
+                        <Text
+                            style={[
+                                styles.confirmSubtitle,
+                                { color: colors.textSecondary },
+                            ]}
+                        >
+                            This permanently deletes your account and clears scan history.
+                        </Text>
+                        <View style={styles.confirmActions}>
+                            <AppButton
+                                title="Cancel"
+                                variant="secondary"
+                                size="sm"
+                                onPress={() => setConfirmAction(null)}
+                                style={styles.confirmBtn}
+                            />
+                            <AppButton
+                                title="Delete"
+                                variant="danger"
+                                size="sm"
+                                loading={isProcessingAction}
+                                onPress={executeDeleteAccount}
+                                style={styles.confirmBtn}
+                            />
+                        </View>
+                    </View>
+                ) : null}
+
+                {/* Account Ledger Sheet */}
+                <View
+                    style={[
+                        styles.sheetCard,
+                        {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                        },
+                    ]}
+                >
+                    <View style={styles.sheetHeader}>
+                        <Text style={[styles.microLabel, { color: colors.textTertiary }]}>
+                            {isEditing ? 'EDIT ACCOUNT' : 'ACCOUNT'}
+                        </Text>
+                        {!isEditing ? (
+                            <PressableScale
+                                onPress={() => {
+                                    haptics.selection();
+                                    setIsEditing(true);
+                                }}
+                                accessibilityLabel="Edit profile"
+                            >
+                                <Text
+                                    style={[
+                                        styles.editLink,
+                                        { color: colors.primaryText },
+                                    ]}
+                                >
+                                    Edit
+                                </Text>
+                            </PressableScale>
+                        ) : null}
+                    </View>
+
+                    <ErrorBanner
+                        message={localError}
+                        onDismiss={() => setLocalError('')}
+                    />
+
+                    {isEditing ? (
+                        <View>
+                            <AnimatedInput
+                                label="Display Name"
+                                icon="text-outline"
+                                placeholder="Your display name"
+                                value={displayName}
+                                onChangeText={setDisplayName}
+                                editable={true}
+                                maxLength={100}
+                            />
+
+                            <AnimatedInput
+                                label="Email"
+                                icon="mail-outline"
+                                value={primaryEmail}
+                                editable={false}
+                                keyboardType="email-address"
+                            />
+
+                            {user?.passwordEnabled ? (
+                                <>
+                                    <View
+                                        style={[
+                                            styles.divider,
+                                            { backgroundColor: colors.border },
+                                        ]}
+                                    />
+                                    <Text
+                                        style={[
+                                            styles.subsectionTitle,
+                                            { color: colors.textPrimary },
+                                        ]}
+                                    >
+                                        Change Password
+                                    </Text>
+                                    <AnimatedInput
+                                        label="Current Password"
+                                        icon="lock-closed-outline"
+                                        placeholder="Enter current password"
+                                        value={currentPassword}
+                                        onChangeText={setCurrentPassword}
+                                        isPassword={true}
+                                    />
+                                    <AnimatedInput
+                                        label="New Password"
+                                        icon="lock-closed-outline"
+                                        placeholder="Enter new password"
+                                        value={newPassword}
+                                        onChangeText={setNewPassword}
+                                        isPassword={true}
+                                    />
+                                </>
+                            ) : null}
+
+                            <View style={styles.editActions}>
+                                <AppButton
+                                    title="Cancel"
+                                    onPress={handleCancelEdit}
+                                    variant="secondary"
+                                    size="md"
+                                    style={styles.cancelBtn}
+                                />
+                                <AppButton
+                                    title="Save Changes"
+                                    onPress={handleSave}
+                                    loading={isSaving}
+                                    size="md"
+                                    style={styles.saveBtn}
+                                />
+                            </View>
+                        </View>
+                    ) : (
+                        <View>
+                            <LedgerRow
+                                first
+                                label="Display Name"
+                                value={user?.firstName || user?.username || 'Not set'}
+                                colors={colors}
+                            />
+                            {user?.username ? (
+                                <LedgerRow
+                                    label="Username"
+                                    value={`@${user.username}`}
+                                    colors={colors}
+                                />
+                            ) : null}
+                            <LedgerRow
+                                label="Email"
+                                value={primaryEmail}
+                                colors={colors}
+                            />
+                            <LedgerRow
+                                label="Member Since"
+                                value={formatDate(user?.createdAt)}
+                                mono
+                                colors={colors}
                             />
                         </View>
                     )}
                 </View>
 
-                {/* Danger zone */}
-                <View style={styles.dangerSection}>
-                    <TouchableOpacity
-                        onPress={handleDeleteAccount}
+                {/* Appearance Selector */}
+                <AppearanceCard
+                    mode={mode}
+                    colorScheme={colorScheme}
+                    colors={colors}
+                    onSelect={handleSelectTheme}
+                />
+
+                {/* Session & Danger Actions */}
+                <View style={styles.sessionSection}>
+                    <AppButton
+                        title="Sign Out"
+                        icon="log-out"
+                        variant="secondary"
+                        size="md"
+                        onPress={() => {
+                            haptics.selection();
+                            setConfirmAction('logout');
+                        }}
+                    />
+
+                    <PressableScale
+                        onPress={() => {
+                            haptics.selection();
+                            setConfirmAction('delete');
+                        }}
                         style={styles.deleteRow}
-                        accessibilityRole="button"
                         accessibilityLabel="Delete account"
                     >
-                        <Ionicons name="trash-outline" size={18} color={COLORS.error} />
-                        <Text style={styles.deleteAccountText}>Delete Account</Text>
-                    </TouchableOpacity>
+                        <AppIcon name="trash-2" size={16} color={colors.error} />
+                        <Text
+                            style={[styles.deleteAccountText, { color: colors.error }]}
+                        >
+                            Delete Account
+                        </Text>
+                    </PressableScale>
                 </View>
             </ScrollView>
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 };
@@ -306,127 +691,189 @@ const ProfileScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: COLORS.background,
     },
-    guestWrap: {
-        flex: 1,
-        justifyContent: 'center',
-        paddingHorizontal: SPACING.lg,
+    guestScroll: {
+        paddingTop: SPACING.lg,
+        paddingBottom: SPACING.xxl,
+        maxWidth: 640,
+        width: '100%',
+        alignSelf: 'center',
+    },
+    guestCard: {
+        paddingTop: SPACING.sm,
+        paddingBottom: SPACING.lg,
+    },
+    guestEmpty: {
+        paddingHorizontal: 0,
+        paddingTop: SPACING.md,
+        paddingBottom: 0,
     },
     guestSecondary: {
         marginTop: SPACING.sm,
         alignSelf: 'stretch',
     },
+    constrained: {
+        maxWidth: 640,
+        width: '100%',
+        alignSelf: 'center',
+    },
     scrollContent: {
         paddingBottom: SPACING.xxl,
+        maxWidth: 640,
+        width: '100%',
+        alignSelf: 'center',
     },
-    profileSection: {
+    identityBlock: {
         alignItems: 'center',
-        paddingVertical: SPACING.xl,
+        paddingVertical: SPACING.lg,
         paddingHorizontal: SPACING.lg,
     },
-    avatarCircle: {
-        width: 96,
-        height: 96,
-        borderRadius: 48,
-        backgroundColor: COLORS.primary,
+    avatarImage: {
+        width: 84,
+        height: 84,
+        borderRadius: BORDER_RADIUS.round,
+        borderWidth: 1,
+        marginBottom: SPACING.md,
+    },
+    avatarFallback: {
+        width: 84,
+        height: 84,
+        borderRadius: BORDER_RADIUS.round,
+        borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: SPACING.md,
-        ...SHADOWS.md,
     },
-    avatarText: {
-        fontSize: TYPOGRAPHY.sizes.xxl,
-        fontWeight: '700',
-        color: COLORS.textInverse,
-    },
-    avatarImage: {
-        width: 96,
-        height: 96,
-        borderRadius: 48,
-        marginBottom: SPACING.md,
+    avatarInitials: {
+        fontFamily: TYPOGRAPHY.fontFamily.extrabold,
+        fontSize: TYPOGRAPHY.sizes.xl,
+        letterSpacing: -0.3,
     },
     displayName: {
+        ...TYPOGRAPHY.presets.h1,
         fontSize: TYPOGRAPHY.sizes.xl,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
-    },
-    username: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
-        marginTop: SPACING.xs,
     },
     email: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.textSecondary,
-        marginTop: SPACING.xs,
+        ...TYPOGRAPHY.presets.caption,
+        marginTop: 2,
     },
     memberSince: {
-        fontSize: TYPOGRAPHY.sizes.xs,
-        color: COLORS.textTertiary,
+        ...TYPOGRAPHY.presets.microLabel,
         marginTop: SPACING.sm,
     },
-    card: {
+    sheetCard: {
         marginHorizontal: SPACING.lg,
-        backgroundColor: COLORS.surface,
+        marginBottom: SPACING.md,
+        borderWidth: 1,
         borderRadius: BORDER_RADIUS.lg,
         padding: SPACING.lg,
-        ...SHADOWS.sm,
     },
-    sectionHeader: {
+    sheetHeader: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
+        justifyContent: 'space-between',
         marginBottom: SPACING.md,
     },
-    sectionTitle: {
-        fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
+    microLabel: {
+        ...TYPOGRAPHY.presets.microLabel,
     },
-    subsectionTitle: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.md,
+    appearanceStatus: {
+        ...TYPOGRAPHY.presets.caption,
     },
-    editButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.primary,
+    segmentedTrack: {
+        flexDirection: 'row',
+        borderWidth: 1,
+        borderRadius: BORDER_RADIUS.md,
+        padding: 3,
+        gap: 3,
+    },
+    segmentItem: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: SPACING.sm + 1,
+        borderRadius: BORDER_RADIUS.sm + 2,
+    },
+    segmentLabel: {
+        fontSize: TYPOGRAPHY.sizes.sm,
+    },
+    editLink: {
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
+        fontSize: TYPOGRAPHY.sizes.sm,
+    },
+    ledgerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: SPACING.sm + 4,
+        gap: SPACING.md,
+    },
+    ledgerLabel: {
+        ...TYPOGRAPHY.presets.caption,
+    },
+    ledgerValue: {
+        ...TYPOGRAPHY.presets.bodyStrong,
+        fontSize: TYPOGRAPHY.sizes.sm + 1,
+        flexShrink: 1,
+        textAlign: 'right',
+    },
+    ledgerValueMono: {
+        ...TYPOGRAPHY.presets.mono,
+        fontSize: TYPOGRAPHY.sizes.sm,
     },
     divider: {
         height: 1,
-        backgroundColor: COLORS.border,
-        marginVertical: SPACING.lg,
+        marginVertical: SPACING.md,
+    },
+    subsectionTitle: {
+        ...TYPOGRAPHY.presets.bodyStrong,
+        marginBottom: SPACING.md,
     },
     editActions: {
         flexDirection: 'row',
-        gap: SPACING.md,
-        marginTop: SPACING.md,
+        gap: SPACING.sm + 2,
+        marginTop: SPACING.sm,
     },
-    editButton: {
+    cancelBtn: {
         flex: 1,
     },
-    saveButton: {
+    saveBtn: {
         flex: 2,
     },
-    dangerSection: {
+    confirmTitle: {
+        ...TYPOGRAPHY.presets.bodyStrong,
+    },
+    confirmSubtitle: {
+        ...TYPOGRAPHY.presets.caption,
+        marginTop: 2,
+        marginBottom: SPACING.md,
+    },
+    confirmActions: {
+        flexDirection: 'row',
+        gap: SPACING.sm,
+    },
+    confirmBtn: {
+        flex: 1,
+    },
+    sessionSection: {
         paddingHorizontal: SPACING.lg,
-        paddingTop: SPACING.xl,
-        alignItems: 'center',
+        paddingTop: SPACING.xs,
+        alignItems: 'stretch',
+        gap: SPACING.md,
     },
     deleteRow: {
         flexDirection: 'row',
         alignItems: 'center',
+        alignSelf: 'center',
         gap: SPACING.sm,
-        padding: SPACING.sm,
+        paddingVertical: SPACING.sm,
+        paddingHorizontal: SPACING.md,
     },
     deleteAccountText: {
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
         fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.error,
-        opacity: 0.7,
-        fontWeight: '600',
     },
 });
 

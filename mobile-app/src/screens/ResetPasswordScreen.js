@@ -1,16 +1,26 @@
-// Reset Password Screen - Enter emailed code + new password
+// Reset Password Screen - Enter 6-digit reset code + new password
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { useSignIn } from '@clerk/clerk-expo';
 import { useDispatch } from 'react-redux';
 import { clearGuestMode } from '../store/authSlice';
-import { AnimatedInput } from '../components';
-import { Screen, ScreenHeader, AppButton, ErrorBanner, useToast } from '../components/ui';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import { AnimatedInput, AuthHeader } from '../components';
+import {
+    Screen,
+    ScreenHeader,
+    AppButton,
+    ErrorBanner,
+    OtpInput,
+    PressableScale,
+    useToast,
+} from '../components/ui';
+import { TYPOGRAPHY, SPACING } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 
 const ResetPasswordScreen = ({ navigation, route }) => {
     const dispatch = useDispatch();
-    const toast = useToast();
+    const { colors } = useTheme();
+    const showToast = useToast();
     const { isLoaded, signIn, setActive } = useSignIn();
     const { email } = route.params || {};
     const [token, setToken] = useState('');
@@ -21,10 +31,8 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     const [cooldown, setCooldown] = useState(60);
 
     useEffect(() => {
-        let timer;
-        if (cooldown > 0) {
-            timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
-        }
+        if (cooldown <= 0) return undefined;
+        const timer = setTimeout(() => setCooldown((prev) => Math.max(0, prev - 1)), 1000);
         return () => clearTimeout(timer);
     }, [cooldown]);
 
@@ -39,9 +47,11 @@ const ResetPasswordScreen = ({ navigation, route }) => {
                 identifier: email,
             });
             setCooldown(60);
-            toast('New code sent', 'success');
+            showToast?.('New reset code sent', 'success');
         } catch (err) {
-            console.error('Resend Code Error:', err);
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.warn('Resend code failed:', err?.errors?.[0]?.message);
+            }
             setError(err?.errors?.[0]?.message || err?.message || 'Failed to resend code.');
         } finally {
             setIsResending(false);
@@ -49,8 +59,8 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     };
 
     const handleResetPassword = async () => {
-        if (!token.trim() || !newPassword.trim()) {
-            setError('Please enter both the reset code and your new password');
+        if (token.trim().length < 6 || !newPassword.trim()) {
+            setError('Enter the 6-digit reset code and a new password.');
             return;
         }
         if (!isLoaded) return;
@@ -68,14 +78,16 @@ const ResetPasswordScreen = ({ navigation, route }) => {
             if (result.status === 'complete') {
                 dispatch(clearGuestMode());
                 await setActive({ session: result.createdSessionId });
-                toast('Password reset successfully', 'success');
-                navigation.replace('Main');
+                showToast?.('Password updated', 'success');
+                navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
             } else {
-                setError('Password reset incomplete. Please try again.');
+                setError('Password reset incomplete. Check your code and try again.');
             }
         } catch (err) {
-            console.error('Reset Password Error:', err);
-            setError(err?.errors?.[0]?.message || err?.message || 'Failed to reset password');
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.warn('Reset password failed:', err?.errors?.[0]?.message);
+            }
+            setError(err?.errors?.[0]?.message || err?.message || 'Failed to reset password.');
         } finally {
             setIsLoading(false);
         }
@@ -83,43 +95,40 @@ const ResetPasswordScreen = ({ navigation, route }) => {
 
     return (
         <Screen scroll keyboardAvoid>
-            <ScreenHeader title="Reset Password" onBack={() => navigation.goBack()} />
+            <ScreenHeader title="" onBack={() => navigation.goBack()} style={styles.headerBar} />
 
             <View style={styles.content}>
-                <View style={styles.headerContainer}>
-                    <View style={styles.iconContainer}>
-                        <Image
-                            source={require('../../assets/icon.png')}
-                            style={styles.icon}
-                            resizeMode="contain"
-                        />
-                    </View>
-                    <Text style={styles.title}>Reset your password</Text>
-                    <Text style={styles.subtitle}>
-                        {email
-                            ? `Enter the code sent to ${email} and your new password.`
-                            : 'Enter your reset code and new password.'}
-                    </Text>
-                </View>
+                <AuthHeader
+                    badge="STEP 2 · RESET"
+                    title="Reset Password"
+                    subtitle={
+                        email
+                            ? `Enter the 6-digit code sent to ${email} and set a new password.`
+                            : 'Enter your 6-digit reset code and set a new password.'
+                    }
+                    size="xl"
+                    variant="tile"
+                    subtitleStyle={styles.headerSubtitle}
+                />
 
                 <ErrorBanner message={error} onDismiss={() => setError('')} />
 
-                <AnimatedInput
-                    label="Reset Code"
-                    icon="ticket-outline"
-                    placeholder="Enter reset code"
+                <Text style={[styles.otpLabel, { color: colors.textPrimary }]}>
+                    6-Digit Reset Code
+                </Text>
+                <OtpInput
                     value={token}
                     onChangeText={(text) => {
-                        setToken(text.toUpperCase());
+                        setToken(text);
                         if (error) setError('');
                     }}
-                    autoCapitalize="characters"
+                    error={!!error}
                 />
 
                 <AnimatedInput
                     label="New Password"
-                    icon="lock-closed-outline"
-                    placeholder="Enter new password"
+                    icon="lock"
+                    placeholder="Create a new password"
                     value={newPassword}
                     onChangeText={(text) => {
                         setNewPassword(text);
@@ -127,103 +136,97 @@ const ResetPasswordScreen = ({ navigation, route }) => {
                     }}
                     isPassword={true}
                 />
-                <Text style={styles.helperText}>
-                    Must contain at least 8 characters, an uppercase letter, a lowercase letter, and a number.
+
+                <Text style={[styles.helperText, { color: colors.textTertiary }]}>
+                    Minimum 8 characters with uppercase, lowercase, and a number.
                 </Text>
 
                 <AppButton
-                    title="Reset Password"
+                    title="Update Password"
                     onPress={handleResetPassword}
                     loading={isLoading}
                     style={styles.submitButton}
                 />
 
-                <TouchableOpacity
-                    onPress={handleResendCode}
-                    disabled={cooldown > 0 || isResending}
-                    style={styles.resendButton}
-                    accessibilityRole="button"
-                    accessibilityLabel="Resend code"
-                >
-                    {isResending ? (
-                        <ActivityIndicator size="small" color={COLORS.primary} />
-                    ) : (
-                        <Text
-                            style={[
-                                styles.resendButtonText,
-                                cooldown > 0 && styles.resendButtonTextDisabled,
-                            ]}
-                        >
-                            {cooldown > 0 ? `Resend Code (${cooldown}s)` : 'Resend Code'}
-                        </Text>
-                    )}
-                </TouchableOpacity>
+                {email ? (
+                    <PressableScale
+                        onPress={handleResendCode}
+                        disabled={cooldown > 0 || isResending}
+                        style={styles.resendButton}
+                        accessibilityLabel={
+                            cooldown > 0
+                                ? `Resend reset code in ${cooldown} seconds`
+                                : 'Resend reset code'
+                        }
+                        hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+                    >
+                        {isResending ? (
+                            <ActivityIndicator size="small" color={colors.primaryText} />
+                        ) : (
+                            <Text
+                                style={[
+                                    styles.resendButtonText,
+                                    {
+                                        color:
+                                            cooldown > 0 ? colors.textTertiary : colors.primaryText,
+                                    },
+                                ]}
+                            >
+                                {cooldown > 0
+                                    ? `Resend code in ${cooldown}s`
+                                    : 'Resend Reset Code'}
+                            </Text>
+                        )}
+                    </PressableScale>
+                ) : null}
             </View>
         </Screen>
     );
 };
 
 const styles = StyleSheet.create({
+    headerBar: {
+        width: '100%',
+        maxWidth: 460,
+        alignSelf: 'center',
+    },
     content: {
         flex: 1,
+        width: '100%',
+        maxWidth: 460,
+        alignSelf: 'center',
         paddingHorizontal: SPACING.lg,
         justifyContent: 'center',
         paddingBottom: SPACING.xxl,
     },
-    headerContainer: {
-        alignItems: 'center',
-        marginBottom: SPACING.xl,
-    },
-    iconContainer: {
-        width: 80,
-        height: 80,
-        borderRadius: BORDER_RADIUS.round,
-        backgroundColor: COLORS.surfaceAlt,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: SPACING.md,
-        ...SHADOWS.sm,
-    },
-    icon: {
-        width: 48,
-        height: 48,
-        borderRadius: 12,
-    },
-    title: {
-        fontSize: TYPOGRAPHY.sizes.xl,
-        fontWeight: '800',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.xs,
-    },
-    subtitle: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
+    headerSubtitle: {
         textAlign: 'center',
-        paddingHorizontal: SPACING.lg,
-        lineHeight: 22,
+        paddingHorizontal: SPACING.sm,
+    },
+    otpLabel: {
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
+        fontSize: TYPOGRAPHY.sizes.sm,
+        marginBottom: SPACING.xs + 2,
     },
     helperText: {
-        fontSize: TYPOGRAPHY.sizes.xs,
-        color: COLORS.textTertiary,
-        marginTop: SPACING.xs,
-        marginBottom: SPACING.md,
-        paddingHorizontal: SPACING.xs,
+        ...TYPOGRAPHY.presets.caption,
+        marginTop: -SPACING.xs,
+        marginBottom: SPACING.lg,
+        paddingHorizontal: 2,
     },
     submitButton: {
-        marginTop: SPACING.md,
+        marginTop: SPACING.xs,
     },
     resendButton: {
         marginTop: SPACING.lg,
-        alignItems: 'center',
+        alignSelf: 'center',
         paddingVertical: SPACING.sm,
+        paddingHorizontal: SPACING.md,
     },
     resendButtonText: {
-        color: COLORS.primary,
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-    },
-    resendButtonTextDisabled: {
-        color: COLORS.textTertiary,
+        ...TYPOGRAPHY.presets.caption,
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
+        ...TYPOGRAPHY.tabular,
     },
 });
 

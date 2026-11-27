@@ -1,15 +1,23 @@
 // Register Screen - New account creation with email code verification
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { useDispatch } from 'react-redux';
 import { clearGuestMode } from '../store/authSlice';
-import { AnimatedInput, SocialOAuthButton } from '../components';
-import { Screen, ScreenHeader, AppButton, ErrorBanner, OtpInput } from '../components/ui';
-import { COLORS, TYPOGRAPHY, SPACING } from '../utils/constants';
+import {
+    AnimatedInput,
+    SocialOAuthButton,
+    AuthHeader,
+    AuthDivider,
+    AuthFooterLink,
+} from '../components';
+import { Screen, ScreenHeader, AppButton, ErrorBanner, OtpInput, PressableScale } from '../components/ui';
+import { TYPOGRAPHY, SPACING } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 import { useSignUp } from '@clerk/clerk-expo';
 
 const RegisterScreen = ({ navigation }) => {
     const dispatch = useDispatch();
+    const { colors } = useTheme();
     const { isLoaded, signUp, setActive } = useSignUp();
 
     const [email, setEmail] = useState('');
@@ -21,11 +29,11 @@ const RegisterScreen = ({ navigation }) => {
     const [error, setError] = useState('');
 
     const handleRegister = async () => {
-        if (!isLoaded) return;
         if (!email.trim() || !password) {
-            setError('Email and password are required');
+            setError('Enter an email address and password to create your account.');
             return;
         }
+        if (!isLoaded) return;
 
         setIsLoading(true);
         setError('');
@@ -39,8 +47,10 @@ const RegisterScreen = ({ navigation }) => {
             await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
             setPendingVerification(true);
         } catch (err) {
-            console.error(JSON.stringify(err, null, 2));
-            setError(err.errors?.[0]?.message || 'Registration failed');
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.warn('Registration failed:', err?.errors?.[0]?.message);
+            }
+            setError(err.errors?.[0]?.message || 'Could not create account. Please try again.');
         } finally {
             setIsLoading(false);
         }
@@ -49,8 +59,8 @@ const RegisterScreen = ({ navigation }) => {
     const handleVerifyCode = async (finalCode) => {
         if (!isLoaded) return;
         const verifyCode = finalCode || code;
-        if (!verifyCode) {
-            setError('Please enter the verification code');
+        if (!verifyCode || verifyCode.length < 6) {
+            setError('Enter the 6-digit verification code sent to your email.');
             return;
         }
 
@@ -65,13 +75,15 @@ const RegisterScreen = ({ navigation }) => {
             if (completeSignUp.status === 'complete') {
                 dispatch(clearGuestMode());
                 await setActive({ session: completeSignUp.createdSessionId });
-                navigation.replace('Main');
+                navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
             } else {
-                setError('Verification failed, please try again.');
+                setError('Verification incomplete. Check your code and try again.');
             }
         } catch (err) {
-            console.error(JSON.stringify(err, null, 2));
-            setError(err.errors?.[0]?.message || 'Verification failed');
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.warn('Verification failed:', err?.errors?.[0]?.message);
+            }
+            setError(err.errors?.[0]?.message || 'Invalid verification code.');
         } finally {
             setIsLoading(false);
         }
@@ -79,61 +91,70 @@ const RegisterScreen = ({ navigation }) => {
 
     return (
         <Screen scroll keyboardAvoid>
-            <ScreenHeader title={pendingVerification ? 'Verify Email' : 'Create Account'} onBack={() => navigation.goBack()} />
+            <ScreenHeader title="" onBack={() => navigation.goBack()} style={styles.headerBar} />
 
             <View style={styles.content}>
-                {/* Header */}
-                <View style={styles.headerContainer}>
-                    <View style={styles.logoTile}>
-                        <Image
-                            source={require('../../assets/icon.png')}
-                            style={styles.logo}
-                            resizeMode="contain"
-                        />
-                    </View>
-                    <Text style={styles.appTitle}>
-                        {pendingVerification ? 'Check your inbox' : 'Create Account'}
-                    </Text>
-                    <Text style={styles.appSubtitle}>
-                        {pendingVerification
+                <AuthHeader
+                    badge={pendingVerification ? 'STEP 2 · VERIFY' : 'NEW COLLECTOR'}
+                    title={pendingVerification ? 'Check Your Inbox' : 'Create Account'}
+                    subtitle={
+                        pendingVerification
                             ? `Enter the 6-digit code sent to ${email.trim()}`
-                            : 'Join PokéPrice to track your collection'}
-                    </Text>
-                </View>
+                            : 'Save card scans and market comps across your devices'
+                    }
+                    size="xxl"
+                    style={styles.headerContainer}
+                />
 
                 <ErrorBanner message={error} onDismiss={() => setError('')} />
 
-                {/* Form */}
                 <View style={styles.formContainer}>
-                    {!pendingVerification && (
+                    {!pendingVerification ? (
                         <>
                             <AnimatedInput
                                 label="Email"
-                                icon="mail-outline"
-                                placeholder="Enter your email"
+                                icon="mail"
+                                placeholder="you@example.com"
                                 value={email}
-                                onChangeText={setEmail}
+                                onChangeText={(text) => {
+                                    setEmail(text);
+                                    if (error) setError('');
+                                }}
                                 keyboardType="email-address"
+                                autoCapitalize="none"
                             />
 
                             <AnimatedInput
                                 label="Password"
-                                icon="lock-closed-outline"
+                                icon="lock"
                                 placeholder="Create a password"
                                 value={password}
-                                onChangeText={setPassword}
+                                onChangeText={(text) => {
+                                    setPassword(text);
+                                    if (error) setError('');
+                                }}
                                 isPassword={true}
                             />
-                        </>
-                    )}
 
-                    {pendingVerification && (
-                        <OtpInput
-                            value={code}
-                            onChangeText={setCode}
-                            error={!!error}
-                            onComplete={(fullCode) => handleVerifyCode(fullCode)}
-                        />
+                            <Text style={[styles.helperText, { color: colors.textTertiary }]}>
+                                Use at least 8 characters with letters and a number.
+                            </Text>
+                        </>
+                    ) : (
+                        <>
+                            <Text style={[styles.otpLabel, { color: colors.textPrimary }]}>
+                                Verification Code
+                            </Text>
+                            <OtpInput
+                                value={code}
+                                onChangeText={(val) => {
+                                    setCode(val);
+                                    if (error) setError('');
+                                }}
+                                error={!!error}
+                                onComplete={(fullCode) => handleVerifyCode(fullCode)}
+                            />
+                        </>
                     )}
 
                     <AppButton
@@ -145,36 +166,42 @@ const RegisterScreen = ({ navigation }) => {
                         style={styles.submitButton}
                     />
 
-                    {!pendingVerification && (
+                    {pendingVerification ? (
+                        <PressableScale
+                            onPress={() => {
+                                setPendingVerification(false);
+                                setCode('');
+                                setError('');
+                            }}
+                            style={styles.changeEmailButton}
+                            accessibilityRole="button"
+                            accessibilityLabel="Use a different email address"
+                            hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+                        >
+                            <Text style={[styles.changeEmailText, { color: colors.primaryText }]}>
+                                Use a different email
+                            </Text>
+                        </PressableScale>
+                    ) : (
                         <>
-                            {/* Divider */}
-                            <View style={styles.dividerContainer}>
-                                <View style={styles.dividerLine} />
-                                <Text style={styles.dividerText}>OR</Text>
-                                <View style={styles.dividerLine} />
-                            </View>
+                            <AuthDivider />
 
-                            {/* Google Sign Up */}
                             <SocialOAuthButton
                                 label="Sign up with Google"
                                 onSuccess={() => {
                                     dispatch(clearGuestMode());
-                                    navigation.replace('Main');
+                                    navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
                                 }}
                                 onError={(errMessage) => setError(errMessage)}
                             />
 
-                            {/* Login Link */}
-                            <View style={styles.loginContainer}>
-                                <Text style={styles.loginText}>Already have an account? </Text>
-                                <TouchableOpacity
-                                    onPress={() => navigation.navigate('Login')}
-                                    accessibilityRole="link"
-                                    accessibilityLabel="Go to login"
-                                >
-                                    <Text style={styles.loginLink}>Login</Text>
-                                </TouchableOpacity>
-                            </View>
+                            <AuthFooterLink
+                                text="Already have an account?"
+                                linkText="Sign In"
+                                onPress={() => navigation.navigate('Login')}
+                                accessibilityLabel="Go to login"
+                                style={styles.loginContainer}
+                            />
                         </>
                     )}
                 </View>
@@ -184,78 +211,51 @@ const RegisterScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
+    headerBar: {
+        width: '100%',
+        maxWidth: 460,
+        alignSelf: 'center',
+    },
     content: {
+        flex: 1,
+        width: '100%',
+        maxWidth: 460,
+        alignSelf: 'center',
         paddingHorizontal: SPACING.lg,
         paddingBottom: SPACING.xxl,
     },
     headerContainer: {
-        alignItems: 'center',
-        marginTop: SPACING.md,
-        marginBottom: SPACING.xl,
-    },
-    logoTile: {
-        width: 88,
-        height: 88,
-        borderRadius: 24,
-        backgroundColor: COLORS.surfaceAlt,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: SPACING.md,
-    },
-    logo: {
-        width: 64,
-        height: 64,
-        borderRadius: 16,
-    },
-    appTitle: {
-        fontSize: TYPOGRAPHY.sizes.xxl,
-        fontWeight: '800',
-        color: COLORS.textPrimary,
-        letterSpacing: -1,
-    },
-    appSubtitle: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
-        marginTop: SPACING.xs,
-        textAlign: 'center',
+        marginTop: SPACING.sm,
     },
     formContainer: {
         width: '100%',
     },
-    submitButton: {
-        marginTop: SPACING.md,
+    helperText: {
+        ...TYPOGRAPHY.presets.caption,
+        marginTop: -SPACING.xs,
         marginBottom: SPACING.md,
+        paddingHorizontal: 2,
     },
-    dividerContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginVertical: SPACING.md,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: COLORS.border,
-    },
-    dividerText: {
-        marginHorizontal: SPACING.md,
+    otpLabel: {
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
         fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.textTertiary,
+        marginBottom: SPACING.xs + 2,
+    },
+    submitButton: {
+        marginTop: SPACING.sm,
+        marginBottom: SPACING.xs,
+    },
+    changeEmailButton: {
+        marginTop: SPACING.lg,
+        alignSelf: 'center',
+        paddingVertical: SPACING.xs,
+    },
+    changeEmailText: {
+        ...TYPOGRAPHY.presets.caption,
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
     },
     loginContainer: {
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginTop: SPACING.lg,
-    },
-    loginText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
-    },
-    loginLink: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '700',
-        color: COLORS.primary,
+        marginTop: SPACING.xl,
     },
 });
 

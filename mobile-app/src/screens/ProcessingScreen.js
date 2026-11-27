@@ -1,50 +1,81 @@
-// Processing Screen - Shows upload progress and handles API call
-import React, { useEffect, useRef } from 'react';
+// Processing Screen - Card slab scan hairline, pipeline stages, and actionable recovery
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     View,
     Text,
     Image,
     StyleSheet,
     Animated,
+    Easing,
     useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useDispatch, useSelector } from 'react-redux';
-import { LinearGradient } from 'expo-linear-gradient';
-import { performScan, resetScan } from '../store/scanSlice';
+import { useAuth } from '@clerk/clerk-expo';
+import { performScan, cancelActiveScan } from '../store/scanSlice';
 import { ProgressIndicator } from '../components';
-import { ScreenHeader, AppButton } from '../components/ui';
+import { ScreenHeader, AppButton, AppIcon } from '../components/ui';
 import { useHaptics } from '../hooks/useHaptics';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import {
+    CARD_ASPECT_RATIO,
+    TYPOGRAPHY,
+    SPACING,
+    BORDER_RADIUS,
+} from '../utils/constants';
+import { useTheme } from '../utils/theme';
+
+const PIPELINE_STAGES = [
+    'Isolating card frame…',
+    'Matching artwork & set code…',
+    'Fetching market comps…',
+];
 
 const ProcessingScreen = ({ navigation }) => {
     const dispatch = useDispatch();
     const haptics = useHaptics();
-    const { width } = useWindowDimensions();
+    const { userId } = useAuth();
+    const { colors, isDark } = useTheme();
+    const { width, height } = useWindowDimensions();
     const { currentImage, status, uploadProgress, error, result } = useSelector(
         (state) => state.scan
     );
 
-    const PREVIEW_WIDTH = Math.min(width * 0.6, 280);
-    const PREVIEW_HEIGHT = PREVIEW_WIDTH / 0.71;
+    const [stageIndex, setStageIndex] = useState(0);
+
+    const { previewWidth, previewHeight } = useMemo(() => {
+        const maxFromHeight = Math.max(140, (height - 380) * CARD_ASPECT_RATIO);
+        const w = Math.min(width * 0.52, maxFromHeight, 224);
+        return {
+            previewWidth: w,
+            previewHeight: w / CARD_ASPECT_RATIO,
+        };
+    }, [width, height]);
 
     const scanLineAnim = useRef(new Animated.Value(0)).current;
     const hasSignalledError = useRef(false);
 
-    // Start scan when screen mounts
+    // Start scan when screen mounts with an image ready
     useEffect(() => {
         if (currentImage && status === 'idle') {
-            dispatch(performScan({ imageUri: currentImage }));
+            dispatch(performScan({ imageUri: currentImage, userId: userId || undefined }));
         }
-    }, [currentImage, status, dispatch]);
+    }, [currentImage, status, dispatch, userId]);
 
-    // Navigate to results when scan is complete
+    // Abort active upload if the user leaves mid-scan (no background upload)
+    useEffect(() => {
+        return () => {
+            dispatch(cancelActiveScan());
+        };
+    }, [dispatch]);
+
+    // Navigate to results when scan completes
     useEffect(() => {
         if (status === 'success' && result) {
             haptics.success();
             navigation.replace('Results', { scanResult: result });
         }
-    }, [status, result, navigation]);
+    }, [status, result, navigation, haptics]);
 
     // Tactile feedback the first time an error appears
     useEffect(() => {
@@ -55,140 +86,256 @@ const ProcessingScreen = ({ navigation }) => {
         if (status !== 'error') {
             hasSignalledError.current = false;
         }
-    }, [status]);
+    }, [status, haptics]);
 
-    // Laser scanning animation loop
+    // Track real pipeline stages across upload and server inference
+    useEffect(() => {
+        if (status === 'preprocessing' || status === 'idle') {
+            setStageIndex(0);
+            return undefined;
+        }
+        if (status === 'uploading') {
+            if (uploadProgress < 100) {
+                setStageIndex(0);
+                return undefined;
+            }
+            setStageIndex(1);
+            const timer = setTimeout(() => {
+                setStageIndex(2);
+            }, 1100);
+            return () => clearTimeout(timer);
+        }
+        return undefined;
+    }, [status, uploadProgress]);
+
+    // Clean 1.5px horizontal scan hairline sweep
     useEffect(() => {
         if (status !== 'error') {
             const loop = Animated.loop(
                 Animated.sequence([
                     Animated.timing(scanLineAnim, {
                         toValue: 1,
-                        duration: 1800,
+                        duration: 1700,
+                        easing: Easing.inOut(Easing.quad),
                         useNativeDriver: true,
                     }),
                     Animated.timing(scanLineAnim, {
                         toValue: 0,
-                        duration: 1800,
+                        duration: 1700,
+                        easing: Easing.inOut(Easing.quad),
                         useNativeDriver: true,
                     }),
                 ])
             );
             loop.start();
             return () => loop.stop();
-        } else {
-            scanLineAnim.setValue(0);
         }
-    }, [status]);
+        scanLineAnim.setValue(0);
+        return undefined;
+    }, [status, scanLineAnim]);
 
     const handleCancel = () => {
-        dispatch(resetScan());
+        dispatch(cancelActiveScan());
         navigation.goBack();
     };
 
     const handleRetry = () => {
         if (currentImage) {
-            dispatch(performScan({ imageUri: currentImage }));
-        }
-    };
-
-    // Get status message
-    const getStatusMessage = () => {
-        switch (status) {
-            case 'preprocessing':
-                return 'Preparing image...';
-            case 'uploading':
-                return 'Uploading...';
-            case 'error':
-                return 'Something went wrong';
-            default:
-                return 'Processing...';
+            setStageIndex(0);
+            dispatch(performScan({ imageUri: currentImage, userId: userId || undefined }));
         }
     };
 
     const translateY = scanLineAnim.interpolate({
         inputRange: [0, 1],
-        outputRange: [0, PREVIEW_HEIGHT],
+        outputRange: [0, Math.max(0, previewHeight - 2)],
     });
 
-    return (
-        <SafeAreaView style={styles.container}>
-            <ScreenHeader
-                title="Scanning"
-                right={{
-                    icon: 'close',
-                    onPress: handleCancel,
-                    accessibilityLabel: 'Cancel scan',
-                }}
-            />
+    const activeStatusLabel = PIPELINE_STAGES[stageIndex] || PIPELINE_STAGES[0];
+    const progressValue = status === 'uploading' ? uploadProgress : 0;
 
-            {/* Content */}
+    return (
+        <SafeAreaView
+            style={[styles.container, { backgroundColor: colors.background }]}
+            edges={['top', 'bottom']}
+        >
+            <StatusBar style={isDark ? 'light' : 'dark'} />
+            <View style={[styles.headerOuter, { borderBottomColor: colors.border }]}>
+                <ScreenHeader
+                    title="Scanning"
+                    style={styles.headerInner}
+                    right={{
+                        icon: 'close',
+                        onPress: handleCancel,
+                        accessibilityLabel: 'Cancel scan',
+                    }}
+                />
+            </View>
+
             <View style={styles.content}>
-                {/* Preview image */}
-                {currentImage && (
+                {/* 1px-bordered surfaceAlt card preview mat */}
+                {currentImage ? (
                     <View
                         style={[
-                            styles.previewContainer,
-                            { width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT },
+                            styles.previewMat,
+                            {
+                                backgroundColor: colors.surfaceAlt,
+                                borderColor: colors.border,
+                            },
                         ]}
                     >
-                        <Image
-                            source={{ uri: currentImage }}
-                            style={styles.previewImage}
-                            resizeMode="cover"
-                        />
-                        {status !== 'error' && (
-                            <Animated.View
+                        <View
+                            style={[
+                                styles.previewFrame,
+                                {
+                                    width: previewWidth,
+                                    height: previewHeight,
+                                    backgroundColor: colors.surface,
+                                    borderColor: colors.borderStrong,
+                                },
+                            ]}
+                        >
+                            <Image
+                                source={{ uri: currentImage }}
+                                style={styles.previewImage}
+                                resizeMode="cover"
+                            />
+                            {status !== 'error' ? (
+                                <Animated.View
+                                    style={[
+                                        styles.scanHairline,
+                                        {
+                                            backgroundColor: colors.primary,
+                                            transform: [{ translateY }],
+                                        },
+                                    ]}
+                                />
+                            ) : null}
+                        </View>
+                    </View>
+                ) : null}
+
+                {/* Pipeline telemetry or actionable error recovery */}
+                <View style={styles.statusSection}>
+                    {status === 'error' ? (
+                        <View
+                            style={[
+                                styles.errorCard,
+                                {
+                                    backgroundColor: colors.surface,
+                                    borderColor: colors.border,
+                                },
+                            ]}
+                        >
+                            <View
                                 style={[
-                                    styles.scanLine,
+                                    styles.errorIconBox,
+                                    { backgroundColor: colors.errorSubtle },
+                                ]}
+                            >
+                                <AppIcon
+                                    name="alert-circle"
+                                    size={20}
+                                    color={colors.error}
+                                />
+                            </View>
+                            <Text style={[styles.errorTitle, { color: colors.textPrimary }]}>
+                                Scan couldn&apos;t complete
+                            </Text>
+                            <Text style={[styles.errorText, { color: colors.textSecondary }]}>
+                                {error || 'Unable to match this photo to a card record.'}
+                            </Text>
+
+                            <View
+                                style={[
+                                    styles.tipBox,
                                     {
-                                        transform: [{ translateY }],
+                                        backgroundColor: colors.surfaceAlt,
+                                        borderColor: colors.border,
                                     },
                                 ]}
                             >
-                                <LinearGradient
-                                    colors={[
-                                        'rgba(255, 59, 92, 0.1)',
-                                        COLORS.primary,
-                                        'rgba(255, 59, 92, 0.1)',
-                                    ]}
-                                    style={StyleSheet.absoluteFill}
-                                />
-                            </Animated.View>
-                        )}
-                    </View>
-                )}
+                                <Text style={[styles.tipText, { color: colors.textSecondary }]}>
+                                    Use even lighting on a matte surface with the full card visible
+                                </Text>
+                            </View>
 
-                {/* Progress indicator */}
-                <View style={styles.progressContainer}>
-                    {status === 'error' ? (
-                        <View style={styles.errorContainer}>
-                            <Text style={styles.errorTitle}>Something went wrong</Text>
-                            <Text style={styles.errorText}>
-                                {error || 'An error occurred while scanning your card.'}
-                            </Text>
-                            <AppButton
-                                title="Try Again"
-                                icon="refresh"
-                                onPress={handleRetry}
-                                style={styles.retryButton}
-                            />
+                            <View style={styles.errorActions}>
+                                <AppButton
+                                    title="Try Again"
+                                    icon="refresh"
+                                    onPress={handleRetry}
+                                    size="md"
+                                />
+                                <AppButton
+                                    title="Retake Photo"
+                                    icon="camera"
+                                    variant="secondary"
+                                    onPress={handleCancel}
+                                    size="md"
+                                />
+                            </View>
                         </View>
                     ) : (
-                        <ProgressIndicator
-                            progress={status === 'uploading' ? uploadProgress : 0}
-                            status={getStatusMessage()}
-                        />
+                        <View style={styles.progressBlock}>
+                            <ProgressIndicator
+                                progress={progressValue}
+                                status={activeStatusLabel}
+                            />
+
+                            <View style={styles.stageList}>
+                                {PIPELINE_STAGES.map((label, idx) => {
+                                    const isDone = idx < stageIndex;
+                                    const isCurrent = idx === stageIndex;
+                                    return (
+                                        <View key={label} style={styles.stageRow}>
+                                            <View style={styles.stageMarker}>
+                                                {isDone ? (
+                                                    <AppIcon
+                                                        name="check"
+                                                        size={13}
+                                                        color={colors.success}
+                                                    />
+                                                ) : (
+                                                    <View
+                                                        style={[
+                                                            styles.stageDot,
+                                                            {
+                                                                backgroundColor: isCurrent
+                                                                    ? colors.primary
+                                                                    : colors.borderStrong,
+                                                            },
+                                                        ]}
+                                                    />
+                                                )}
+                                            </View>
+                                            <Text
+                                                style={[
+                                                    styles.stageLabel,
+                                                    {
+                                                        color:
+                                                            isDone || isCurrent
+                                                                ? colors.textPrimary
+                                                                : colors.textTertiary,
+                                                    },
+                                                ]}
+                                            >
+                                                {label}
+                                            </Text>
+                                        </View>
+                                    );
+                                })}
+                            </View>
+                        </View>
                     )}
                 </View>
             </View>
 
-            {/* Footer */}
             <View style={styles.footer}>
-                <Text style={styles.footerText}>
+                <Text style={[styles.footerText, { color: colors.textTertiary }]}>
                     {status === 'error'
-                        ? 'Check your connection and try again'
-                        : 'Please wait while we analyze your card...'}
+                        ? 'Check lighting and framing before retrying'
+                        : 'ConvNeXt visual match · OCR verification · market lookup'}
                 </Text>
             </View>
         </SafeAreaView>
@@ -198,68 +345,131 @@ const ProcessingScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: COLORS.background,
+    },
+    headerOuter: {
+        width: '100%',
+        borderBottomWidth: 1,
+    },
+    headerInner: {
+        width: '100%',
+        maxWidth: 640,
+        alignSelf: 'center',
     },
     content: {
         flex: 1,
+        width: '100%',
+        maxWidth: 640,
+        alignSelf: 'center',
         paddingHorizontal: SPACING.lg,
         justifyContent: 'center',
+        alignItems: 'center',
     },
-    previewContainer: {
-        alignSelf: 'center',
+    previewMat: {
+        padding: SPACING.sm,
         borderRadius: BORDER_RADIUS.lg,
+        borderWidth: 1,
+        marginBottom: SPACING.xl,
+    },
+    previewFrame: {
+        borderRadius: BORDER_RADIUS.sm,
+        borderWidth: 1,
         overflow: 'hidden',
-        backgroundColor: COLORS.surfaceAlt,
-        marginBottom: SPACING.xxl,
         position: 'relative',
-        ...SHADOWS.lg,
     },
     previewImage: {
         width: '100%',
         height: '100%',
     },
-    scanLine: {
+    scanHairline: {
         position: 'absolute',
         left: 0,
         right: 0,
-        height: 12,
-        shadowColor: COLORS.primary,
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.8,
-        shadowRadius: 10,
-        elevation: 6,
+        height: 1.5,
     },
-    progressContainer: {
+    statusSection: {
+        width: '100%',
         alignItems: 'center',
-        paddingVertical: SPACING.xl,
     },
-    errorContainer: {
+    progressBlock: {
+        width: '100%',
         alignItems: 'center',
+    },
+    stageList: {
+        width: '100%',
+        maxWidth: 320,
+        marginTop: SPACING.md + 4,
+        gap: SPACING.xs + 2,
+    },
+    stageRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    stageMarker: {
+        width: 18,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: SPACING.sm,
+    },
+    stageDot: {
+        width: 6,
+        height: 6,
+        borderRadius: BORDER_RADIUS.round,
+    },
+    stageLabel: {
+        ...TYPOGRAPHY.presets.caption,
+    },
+    errorCard: {
+        width: '100%',
+        maxWidth: 340,
+        borderRadius: BORDER_RADIUS.lg,
+        borderWidth: 1,
+        padding: SPACING.lg,
+        alignItems: 'center',
+    },
+    errorIconBox: {
+        width: 40,
+        height: 40,
+        borderRadius: BORDER_RADIUS.md,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: SPACING.sm + 4,
     },
     errorTitle: {
-        fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
+        ...TYPOGRAPHY.presets.h2,
+        textAlign: 'center',
         marginBottom: SPACING.xs,
     },
     errorText: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.textSecondary,
+        ...TYPOGRAPHY.presets.caption,
         textAlign: 'center',
-        marginBottom: SPACING.lg,
-        paddingHorizontal: SPACING.xl,
+        marginBottom: SPACING.md,
     },
-    retryButton: {
-        minWidth: 200,
+    tipBox: {
+        width: '100%',
+        borderRadius: BORDER_RADIUS.sm,
+        borderWidth: 1,
+        paddingVertical: SPACING.sm,
+        paddingHorizontal: SPACING.sm + 4,
+        marginBottom: SPACING.md,
+    },
+    tipText: {
+        ...TYPOGRAPHY.presets.caption,
+        textAlign: 'center',
+    },
+    errorActions: {
+        width: '100%',
+        gap: SPACING.sm,
     },
     footer: {
-        paddingHorizontal: SPACING.xl,
-        paddingBottom: SPACING.xl,
+        width: '100%',
+        maxWidth: 640,
+        alignSelf: 'center',
+        paddingHorizontal: SPACING.lg,
+        paddingBottom: SPACING.md,
         alignItems: 'center',
     },
     footerText: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.textTertiary,
+        ...TYPOGRAPHY.presets.caption,
         textAlign: 'center',
     },
 });

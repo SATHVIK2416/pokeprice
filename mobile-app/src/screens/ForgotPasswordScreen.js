@@ -1,20 +1,22 @@
-// Forgot Password Screen - Requests a reset code via email
+// Forgot Password Screen - Requests a password reset code via email
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Image, Alert } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useSignIn } from '@clerk/clerk-expo';
-import { AnimatedInput } from '../components';
-import { Screen, ScreenHeader, AppButton, ErrorBanner } from '../components/ui';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import { AnimatedInput, AuthHeader, AuthFooterLink } from '../components';
+import { Screen, ScreenHeader, AppButton, ErrorBanner, useToast } from '../components/ui';
+import { SPACING } from '../utils/constants';
 
 const ForgotPasswordScreen = ({ navigation }) => {
+    const showToast = useToast();
     const { isLoaded, signIn } = useSignIn();
     const [email, setEmail] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
 
     const handleForgotPassword = async () => {
-        if (!email.trim()) {
-            setError('Please enter your email address');
+        const trimmedEmail = email.trim();
+        if (!trimmedEmail) {
+            setError('Enter the email address linked to your account.');
             return;
         }
         if (!isLoaded) return;
@@ -25,22 +27,16 @@ const ForgotPasswordScreen = ({ navigation }) => {
         try {
             await signIn.create({
                 strategy: 'reset_password_email_code',
-                identifier: email.trim(),
+                identifier: trimmedEmail,
             });
 
-            Alert.alert(
-                'Reset Code Sent',
-                'A password reset code has been sent to your email.',
-                [
-                    {
-                        text: 'OK',
-                        onPress: () => navigation.navigate('ResetPassword', { email: email.trim() }),
-                    },
-                ]
-            );
+            showToast?.(`Reset code sent to ${trimmedEmail}`, 'success');
+            navigation.navigate('ResetPassword', { email: trimmedEmail });
         } catch (err) {
-            console.error('Forgot Password Error:', err);
-            setError(err?.errors?.[0]?.message || err?.message || 'Failed to request password reset');
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.warn('Forgot password failed:', err?.errors?.[0]?.message || err?.message);
+            }
+            setError(err?.errors?.[0]?.message || err?.message || 'Failed to send reset code.');
         } finally {
             setIsLoading(false);
         }
@@ -48,35 +44,31 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
     return (
         <Screen scroll keyboardAvoid>
-            <ScreenHeader title="Forgot Password" onBack={() => navigation.goBack()} />
+            <ScreenHeader title="" onBack={() => navigation.goBack()} style={styles.headerBar} />
 
             <View style={styles.content}>
-                <View style={styles.headerContainer}>
-                    <View style={styles.iconContainer}>
-                        <Image
-                            source={require('../../assets/icon.png')}
-                            style={styles.icon}
-                            resizeMode="contain"
-                        />
-                    </View>
-                    <Text style={styles.title}>Forgot your password?</Text>
-                    <Text style={styles.subtitle}>
-                        Enter your email address and we'll send you a code to reset your password.
-                    </Text>
-                </View>
+                <AuthHeader
+                    badge="ACCOUNT RECOVERY"
+                    title="Forgot Password"
+                    subtitle="Enter your account email and we will send a 6-digit reset code."
+                    size="xl"
+                    variant="tile"
+                    subtitleStyle={styles.headerSubtitle}
+                />
 
                 <ErrorBanner message={error} onDismiss={() => setError('')} />
 
                 <AnimatedInput
                     label="Email"
-                    icon="mail-outline"
-                    placeholder="Enter your email"
+                    icon="mail"
+                    placeholder="you@example.com"
                     value={email}
                     onChangeText={(text) => {
                         setEmail(text);
                         if (error) setError('');
                     }}
                     keyboardType="email-address"
+                    autoCapitalize="none"
                 />
 
                 <AppButton
@@ -85,52 +77,43 @@ const ForgotPasswordScreen = ({ navigation }) => {
                     loading={isLoading}
                     style={styles.submitButton}
                 />
+
+                <AuthFooterLink
+                    text="Remembered your password?"
+                    linkText="Sign In"
+                    onPress={() => navigation.navigate('Login')}
+                    accessibilityLabel="Go back to sign in"
+                    style={styles.footerLink}
+                />
             </View>
         </Screen>
     );
 };
 
 const styles = StyleSheet.create({
+    headerBar: {
+        width: '100%',
+        maxWidth: 460,
+        alignSelf: 'center',
+    },
     content: {
         flex: 1,
+        width: '100%',
+        maxWidth: 460,
+        alignSelf: 'center',
         paddingHorizontal: SPACING.lg,
         justifyContent: 'center',
         paddingBottom: SPACING.xxl,
     },
-    headerContainer: {
-        alignItems: 'center',
-        marginBottom: SPACING.xl,
-    },
-    iconContainer: {
-        width: 80,
-        height: 80,
-        borderRadius: BORDER_RADIUS.round,
-        backgroundColor: COLORS.surfaceAlt,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: SPACING.md,
-        ...SHADOWS.sm,
-    },
-    icon: {
-        width: 48,
-        height: 48,
-        borderRadius: 12,
-    },
-    title: {
-        fontSize: TYPOGRAPHY.sizes.xl,
-        fontWeight: '800',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.xs,
-    },
-    subtitle: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
+    headerSubtitle: {
         textAlign: 'center',
-        paddingHorizontal: SPACING.lg,
-        lineHeight: 22,
+        paddingHorizontal: SPACING.sm,
     },
     submitButton: {
-        marginTop: SPACING.md,
+        marginTop: SPACING.sm,
+    },
+    footerLink: {
+        marginTop: SPACING.xl,
     },
 });
 

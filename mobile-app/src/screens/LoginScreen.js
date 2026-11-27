@@ -1,15 +1,23 @@
-// Login Screen - Authentication UI matching the app's design language
+// Login Screen - Collector authentication with email, Google OAuth, and guest access
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { useDispatch } from 'react-redux';
 import { setGuestMode, clearGuestMode } from '../store/authSlice';
-import { AnimatedInput, SocialOAuthButton } from '../components';
-import { Screen, AppButton, ErrorBanner } from '../components/ui';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import {
+    AnimatedInput,
+    SocialOAuthButton,
+    AuthHeader,
+    AuthDivider,
+    AuthFooterLink,
+} from '../components';
+import { Screen, AppButton, ErrorBanner, PressableScale, AppIcon } from '../components/ui';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 import { useSignIn } from '@clerk/clerk-expo';
 
 const LoginScreen = ({ navigation }) => {
     const dispatch = useDispatch();
+    const { colors } = useTheme();
     const { signIn, setActive, isLoaded } = useSignIn();
 
     const [email, setEmail] = useState('');
@@ -18,11 +26,11 @@ const LoginScreen = ({ navigation }) => {
     const [error, setError] = useState('');
 
     const handleLogin = async () => {
-        if (!isLoaded) return;
         if (!email.trim() || !password.trim()) {
-            setError('Please enter both email and password');
+            setError('Enter both your email and password to sign in.');
             return;
         }
+        if (!isLoaded) return;
 
         setIsLoading(true);
         setError('');
@@ -36,13 +44,15 @@ const LoginScreen = ({ navigation }) => {
             if (completeSignIn.status === 'complete') {
                 dispatch(clearGuestMode());
                 await setActive({ session: completeSignIn.createdSessionId });
-                navigation.replace('Main');
+                navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
             } else {
-                setError('Additional steps required for login');
+                setError('Additional verification is required to complete sign-in.');
             }
         } catch (err) {
-            console.error(JSON.stringify(err, null, 2));
-            setError(err.errors?.[0]?.message || 'Login failed');
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.warn('Login failed:', err?.errors?.[0]?.message || err?.message);
+            }
+            setError(err.errors?.[0]?.message || 'Unable to sign in. Check your credentials.');
         } finally {
             setIsLoading(false);
         }
@@ -50,102 +60,107 @@ const LoginScreen = ({ navigation }) => {
 
     const handleSkip = () => {
         dispatch(setGuestMode());
-        navigation.replace('Main');
+        navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
     };
 
     return (
         <Screen scroll keyboardAvoid>
             <View style={styles.content}>
-                {/* Header Section */}
-                <View style={styles.headerContainer}>
-                    <View style={styles.logoTile}>
-                        <Image
-                            source={require('../../assets/icon.png')}
-                            style={styles.logo}
-                            resizeMode="contain"
-                        />
-                    </View>
-                    <Text style={styles.appTitle}>PokéPrice</Text>
-                    <Text style={styles.appSubtitle}>Welcome back! Please login below.</Text>
-                </View>
+                <AuthHeader
+                    subtitle="Sign in to sync scans and valuation history"
+                    subtitleStyle={styles.headerSubtitle}
+                />
 
-                {/* Form Section */}
                 <View style={styles.formContainer}>
                     <ErrorBanner message={error} onDismiss={() => setError('')} />
 
                     <AnimatedInput
                         label="Email"
-                        icon="mail-outline"
-                        placeholder="Enter your email"
+                        icon="mail"
+                        placeholder="you@example.com"
                         value={email}
-                        onChangeText={setEmail}
+                        onChangeText={(text) => {
+                            setEmail(text);
+                            if (error) setError('');
+                        }}
                         keyboardType="email-address"
                         autoCapitalize="none"
                     />
 
                     <AnimatedInput
                         label="Password"
-                        icon="lock-closed-outline"
+                        icon="lock"
                         placeholder="Enter your password"
                         value={password}
-                        onChangeText={setPassword}
+                        onChangeText={(text) => {
+                            setPassword(text);
+                            if (error) setError('');
+                        }}
                         isPassword={true}
                     />
 
-                    <TouchableOpacity
+                    <PressableScale
                         style={styles.forgotPassword}
                         onPress={() => navigation.navigate('ForgotPassword')}
-                        activeOpacity={0.8}
                         accessibilityRole="link"
                         accessibilityLabel="Forgot password"
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
-                        <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-                    </TouchableOpacity>
+                        <Text style={[styles.forgotPasswordText, { color: colors.primaryText }]}>
+                            Forgot Password?
+                        </Text>
+                    </PressableScale>
 
                     <AppButton
-                        title="Login"
+                        title="Sign In"
                         onPress={handleLogin}
                         loading={isLoading}
                         style={styles.loginButton}
                     />
 
-                    {/* Divider */}
-                    <View style={styles.dividerContainer}>
-                        <View style={styles.dividerLine} />
-                        <Text style={styles.dividerText}>OR</Text>
-                        <View style={styles.dividerLine} />
-                    </View>
+                    <AuthDivider />
 
-                    {/* Google OAuth Button */}
                     <SocialOAuthButton
-                        label="Sign in with Google"
+                        label="Continue with Google"
                         onSuccess={() => {
                             dispatch(clearGuestMode());
-                            navigation.replace('Main');
+                            navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
                         }}
                         onError={(errMessage) => setError(errMessage)}
                     />
 
-                    <TouchableOpacity
-                        style={styles.secondaryButton}
+                    <PressableScale
+                        style={[
+                            styles.guestButton,
+                            {
+                                backgroundColor: colors.surfaceAlt,
+                                borderColor: colors.border,
+                            },
+                        ]}
                         onPress={handleSkip}
                         accessibilityRole="button"
                         accessibilityLabel="Continue as guest"
                     >
-                        <Text style={styles.secondaryButtonText}>Continue as Guest</Text>
-                    </TouchableOpacity>
+                        <View style={styles.guestButtonContent}>
+                            <Text style={[styles.guestButtonText, { color: colors.textSecondary }]}>
+                                Continue as Guest
+                            </Text>
+                            <AppIcon
+                                name="arrow-right"
+                                size={15}
+                                color={colors.textSecondary}
+                                style={styles.guestButtonIcon}
+                            />
+                        </View>
+                    </PressableScale>
 
-                    {/* Sign Up Link */}
-                    <View style={styles.signupContainer}>
-                        <Text style={styles.signupText}>Don't have an account? </Text>
-                        <TouchableOpacity
-                            onPress={() => navigation.navigate('Register')}
-                            accessibilityRole="link"
-                            accessibilityLabel="Go to sign up"
-                        >
-                            <Text style={styles.signupLink}>Sign Up</Text>
-                        </TouchableOpacity>
-                    </View>
+                    <AuthFooterLink
+                        text="New to PokéPrice?"
+                        linkText="Create Account"
+                        onPress={() => navigation.navigate('Register')}
+                        accessibilityLabel="Go to sign up"
+                        style={styles.footerLink}
+                    />
                 </View>
             </View>
         </Screen>
@@ -155,94 +170,53 @@ const LoginScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
     content: {
         flex: 1,
+        width: '100%',
+        maxWidth: 460,
+        alignSelf: 'center',
         paddingHorizontal: SPACING.lg,
+        paddingVertical: SPACING.xl,
         justifyContent: 'center',
     },
-    headerContainer: {
-        alignItems: 'center',
-        marginBottom: SPACING.xl,
-    },
-    logoTile: {
-        width: 88,
-        height: 88,
-        borderRadius: BORDER_RADIUS.lg,
-        backgroundColor: COLORS.surfaceAlt,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: SPACING.md,
-        ...SHADOWS.sm,
-    },
-    logo: {
-        width: 64,
-        height: 64,
-        borderRadius: BORDER_RADIUS.md,
-    },
-    appTitle: {
-        fontSize: TYPOGRAPHY.sizes.display,
-        fontWeight: '800',
-        color: COLORS.textPrimary,
-        letterSpacing: -1,
-    },
-    appSubtitle: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
-        marginTop: SPACING.xs,
+    headerSubtitle: {
+        textAlign: 'center',
+        paddingHorizontal: SPACING.md,
     },
     formContainer: {
         width: '100%',
     },
     forgotPassword: {
         alignSelf: 'flex-end',
-        marginBottom: SPACING.xl,
-    },
-    forgotPasswordText: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.primary,
-    },
-    loginButton: {
-        marginBottom: SPACING.md,
-    },
-    dividerContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginVertical: SPACING.md,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: COLORS.border,
-    },
-    dividerText: {
-        marginHorizontal: SPACING.md,
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.textTertiary,
-    },
-    secondaryButton: {
-        paddingVertical: SPACING.sm,
-        alignItems: 'center',
-        marginTop: SPACING.xs,
         marginBottom: SPACING.lg,
     },
-    secondaryButtonText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textSecondary,
+    forgotPasswordText: {
+        ...TYPOGRAPHY.presets.caption,
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
     },
-    signupContainer: {
-        flexDirection: 'row',
-        justifyContent: 'center',
+    loginButton: {
+        marginBottom: SPACING.xs,
+    },
+    guestButton: {
+        marginTop: SPACING.md,
+        height: 44,
+        borderRadius: BORDER_RADIUS.md,
+        borderWidth: 1,
         alignItems: 'center',
+        justifyContent: 'center',
     },
-    signupText: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
+    guestButtonContent: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
-    signupLink: {
-        fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '700',
-        color: COLORS.primary,
+    guestButtonText: {
+        ...TYPOGRAPHY.presets.bodyStrong,
+        fontSize: TYPOGRAPHY.sizes.sm,
+    },
+    guestButtonIcon: {
+        marginLeft: SPACING.xs + 2,
+    },
+    footerLink: {
+        marginTop: SPACING.xl,
     },
 });
 

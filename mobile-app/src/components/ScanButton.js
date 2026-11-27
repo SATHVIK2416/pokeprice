@@ -1,41 +1,31 @@
-// Large capture button component
-import React from 'react';
+// Mechanical Halide-style camera shutter button
+import React, { useRef } from 'react';
 import {
-    TouchableOpacity,
+    Pressable,
     View,
+    ActivityIndicator,
     StyleSheet,
     Animated,
 } from 'react-native';
-import { COLORS, SHADOWS } from '../utils/constants';
+import { SHADOWS } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 
-const ScanButton = ({ onPress, disabled = false, size = 80 }) => {
-    const scaleAnim = React.useRef(new Animated.Value(1)).current;
-    const pulseAnim = React.useRef(new Animated.Value(0)).current;
-
-    React.useEffect(() => {
-        if (!disabled) {
-            Animated.loop(
-                Animated.sequence([
-                    Animated.timing(pulseAnim, {
-                        toValue: 1,
-                        duration: 2000,
-                        useNativeDriver: true,
-                    }),
-                    Animated.timing(pulseAnim, {
-                        toValue: 0,
-                        duration: 0,
-                        useNativeDriver: true,
-                    })
-                ])
-            ).start();
-        } else {
-            pulseAnim.setValue(0);
-        }
-    }, [disabled]);
+const ScanButton = ({
+    onPress,
+    disabled = false,
+    isCapturing = false,
+    size = 72,
+    accessibilityLabel = 'Capture card photo',
+}) => {
+    const { colors } = useTheme();
+    const scaleAnim = useRef(new Animated.Value(1)).current;
 
     const handlePressIn = () => {
+        if (disabled) return;
         Animated.spring(scaleAnim, {
-            toValue: 0.85,
+            toValue: 0.94,
+            tension: 480,
+            friction: 30,
             useNativeDriver: true,
         }).start();
     };
@@ -43,92 +33,80 @@ const ScanButton = ({ onPress, disabled = false, size = 80 }) => {
     const handlePressOut = () => {
         Animated.spring(scaleAnim, {
             toValue: 1,
-            friction: 4,
-            tension: 40,
+            tension: 420,
+            friction: 28,
             useNativeDriver: true,
         }).start();
     };
 
-    const pulseScale = pulseAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [1, 1.35],
-    });
-
-    const pulseOpacity = pulseAnim.interpolate({
-        inputRange: [0, 0.8, 1],
-        outputRange: [0.5, 0.2, 0],
-    });
+    const reticleColor = colors.reticle || '#F2F0EA';
+    const outerSize = size + 10;
+    const innerSize = Math.max(40, size - 4);
+    const touchSize = size + 24;
 
     return (
-        <TouchableOpacity
+        <Pressable
             onPress={onPress}
             onPressIn={handlePressIn}
             onPressOut={handlePressOut}
             disabled={disabled}
-            activeOpacity={0.9}
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel}
+            accessibilityState={{
+                disabled: Boolean(disabled),
+                busy: Boolean(isCapturing),
+            }}
         >
-            <View style={{ width: size + 32, height: size + 32, justifyContent: 'center', alignItems: 'center' }}>
-                {/* Shutter focus pulse */}
-                {!disabled && (
-                    <Animated.View
-                        style={[
-                            styles.pulseRing,
-                            {
-                                width: size + 16,
-                                height: size + 16,
-                                borderRadius: (size + 16) / 2,
-                                transform: [{ scale: pulseScale }],
-                                opacity: pulseOpacity,
-                            }
-                        ]}
-                    />
-                )}
-
-                <Animated.View
+            <View style={[styles.touchContainer, { width: touchSize, height: touchSize }]}>
+                <View
                     style={[
                         styles.outerRing,
                         {
-                            width: size + 16,
-                            height: size + 16,
-                            borderRadius: (size + 16) / 2,
-                            transform: [{ scale: scaleAnim }],
-                            opacity: disabled ? 0.5 : 1,
+                            width: outerSize,
+                            height: outerSize,
+                            borderRadius: outerSize / 2,
+                            borderColor: isCapturing ? colors.primary : reticleColor,
+                            opacity: disabled && !isCapturing ? 0.45 : 1,
                         },
                     ]}
                 >
-                    <View
+                    <Animated.View
                         style={[
-                            styles.innerButton,
+                            styles.innerDisc,
                             {
-                                width: size,
-                                height: size,
-                                borderRadius: size / 2,
+                                width: innerSize,
+                                height: innerSize,
+                                borderRadius: innerSize / 2,
+                                backgroundColor: isCapturing ? colors.primary : reticleColor,
+                                transform: [{ scale: scaleAnim }],
                             },
                         ]}
-                    />
-                </Animated.View>
+                    >
+                        {isCapturing ? (
+                            <ActivityIndicator size="small" color={colors.textInverse} />
+                        ) : null}
+                    </Animated.View>
+                </View>
             </View>
-        </TouchableOpacity>
+        </Pressable>
     );
 };
 
 const styles = StyleSheet.create({
+    touchContainer: {
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
     outerRing: {
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 4,
-        borderColor: COLORS.textInverse,
-        ...SHADOWS.md,
-    },
-    innerButton: {
-        backgroundColor: COLORS.textInverse,
-        ...SHADOWS.sm,
-    },
-    pulseRing: {
-        position: 'absolute',
         borderWidth: 2,
-        borderColor: 'rgba(255, 255, 255, 0.6)',
-        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        backgroundColor: 'rgba(14, 15, 18, 0.36)',
+        ...SHADOWS.shutter,
+    },
+    innerDisc: {
+        justifyContent: 'center',
+        alignItems: 'center',
     },
 });
 

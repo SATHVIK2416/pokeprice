@@ -1,107 +1,96 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, useWindowDimensions } from 'react-native';
-import { COLORS, CARD_ASPECT_RATIO, SPACING, TYPOGRAPHY, BORDER_RADIUS } from '../utils/constants';
+// Optical viewfinder overlay with 2px L-bracket corner framing ticks
+import React from 'react';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { CARD_ASPECT_RATIO, BORDER_RADIUS } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 
-const CardOverlay = () => {
-    const pulseAnim = useRef(new Animated.Value(0.5)).current;
+const CORNER_SIZE = 24;
+const CORNER_THICKNESS = 2;
+
+const CardOverlay = ({ isActive = false }) => {
+    const { colors } = useTheme();
     const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
-    // Card cutout dimensions, recalculated on rotation/resize
-    const overlayWidth = screenWidth * 0.8;
-    const overlayHeight = overlayWidth / CARD_ASPECT_RATIO;
-    const sideWidth = (screenWidth - overlayWidth) / 2;
-    const verticalOverlayHeight = (screenHeight - overlayHeight) / 2;
+    const safeWidth = Math.max(200, screenWidth || 390);
+    const safeHeight = Math.max(200, screenHeight || 844);
 
-    useEffect(() => {
-        const loop = Animated.loop(
-            Animated.sequence([
-                Animated.timing(pulseAnim, {
-                    toValue: 1,
-                    duration: 1200,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(pulseAnim, {
-                    toValue: 0.5,
-                    duration: 1200,
-                    useNativeDriver: true,
-                }),
-            ])
-        );
-        loop.start();
-        return () => loop.stop();
-    }, [pulseAnim]);
+    // Safe viewport math prevents negative vertical mask heights on landscape/web
+    const cardWidth = Math.min(
+        safeWidth * 0.78,
+        Math.max(160, (safeHeight - 240) * CARD_ASPECT_RATIO)
+    );
+    const cardHeight = cardWidth / CARD_ASPECT_RATIO;
+    const sideWidth = Math.max(0, (safeWidth - cardWidth) / 2);
+    const verticalOverlayHeight = Math.max(0, (safeHeight - cardHeight) / 2);
+
+    const bracketColor = isActive ? colors.primary : (colors.reticle || '#F2F0EA');
+    const maskStyle = { backgroundColor: colors.overlay };
 
     return (
         <View style={styles.container} pointerEvents="none">
-            {/* Top overlay */}
-            <View style={[styles.overlay, styles.overlayTop, { height: verticalOverlayHeight }]} />
+            {/* Top mask */}
+            <View style={[styles.maskTop, maskStyle, { height: verticalOverlayHeight }]} />
 
-            {/* Middle section with card cutout */}
-            <View style={[styles.middleRow, { height: overlayHeight }]}>
-                {/* Left overlay */}
-                <View style={[styles.overlay, styles.overlaySide, { width: sideWidth }]} />
+            {/* Middle band: left mask | transparent card aperture | right mask */}
+            <View style={[styles.middleRow, { height: cardHeight }]}>
+                <View style={[maskStyle, { width: sideWidth, height: '100%' }]} />
 
-                {/* Card frame */}
-                <View style={[styles.cardFrame, { width: overlayWidth }]}>
-                    {/* Corner markers */}
-                    <Animated.View style={[styles.corner, styles.cornerTopLeft, { opacity: pulseAnim }]} />
-                    <Animated.View style={[styles.corner, styles.cornerTopRight, { opacity: pulseAnim }]} />
-                    <Animated.View style={[styles.corner, styles.cornerBottomLeft, { opacity: pulseAnim }]} />
-                    <Animated.View style={[styles.corner, styles.cornerBottomRight, { opacity: pulseAnim }]} />
+                <View style={[styles.cardAperture, { width: cardWidth, height: cardHeight }]}>
+                    <View
+                        style={[
+                            styles.corner,
+                            styles.cornerTopLeft,
+                            { borderColor: bracketColor },
+                        ]}
+                    />
+                    <View
+                        style={[
+                            styles.corner,
+                            styles.cornerTopRight,
+                            { borderColor: bracketColor },
+                        ]}
+                    />
+                    <View
+                        style={[
+                            styles.corner,
+                            styles.cornerBottomLeft,
+                            { borderColor: bracketColor },
+                        ]}
+                    />
+                    <View
+                        style={[
+                            styles.corner,
+                            styles.cornerBottomRight,
+                            { borderColor: bracketColor },
+                        ]}
+                    />
                 </View>
 
-                {/* Right overlay */}
-                <View style={[styles.overlay, styles.overlaySide, { width: sideWidth }]} />
+                <View style={[maskStyle, { flex: 1, height: '100%' }]} />
             </View>
 
-            {/* Bottom overlay with instruction */}
-            <View style={[styles.overlay, styles.overlayBottom, { height: verticalOverlayHeight }]}>
-                <View style={styles.instructionContainer}>
-                    <Text style={styles.instructionText}>
-                        Align your Pokémon card within the frame
-                    </Text>
-                </View>
-            </View>
+            {/* Bottom mask */}
+            <View style={[styles.maskBottom, maskStyle]} />
         </View>
     );
 };
 
-const CORNER_SIZE = 24;
-const CORNER_THICKNESS = 3;
-
 const styles = StyleSheet.create({
     container: {
         ...StyleSheet.absoluteFillObject,
-        justifyContent: 'center',
-        alignItems: 'center',
     },
-    overlay: {
-        backgroundColor: COLORS.overlay,
+    maskTop: {
+        width: '100%',
     },
-    overlayTop: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-    },
-    overlayBottom: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        alignItems: 'center',
+    maskBottom: {
+        flex: 1,
+        width: '100%',
     },
     middleRow: {
         flexDirection: 'row',
+        width: '100%',
     },
-    overlaySide: {
-        height: '100%',
-    },
-    cardFrame: {
-        height: '100%',
-        borderWidth: 2,
-        borderColor: COLORS.primary,
-        borderRadius: BORDER_RADIUS.md,
+    cardAperture: {
         position: 'relative',
     },
     corner: {
@@ -110,46 +99,32 @@ const styles = StyleSheet.create({
         height: CORNER_SIZE,
     },
     cornerTopLeft: {
-        top: -CORNER_THICKNESS,
-        left: -CORNER_THICKNESS,
+        top: 0,
+        left: 0,
         borderTopWidth: CORNER_THICKNESS,
         borderLeftWidth: CORNER_THICKNESS,
-        borderColor: COLORS.primary,
-        borderTopLeftRadius: BORDER_RADIUS.md,
+        borderTopLeftRadius: BORDER_RADIUS.sm,
     },
     cornerTopRight: {
-        top: -CORNER_THICKNESS,
-        right: -CORNER_THICKNESS,
+        top: 0,
+        right: 0,
         borderTopWidth: CORNER_THICKNESS,
         borderRightWidth: CORNER_THICKNESS,
-        borderColor: COLORS.primary,
-        borderTopRightRadius: BORDER_RADIUS.md,
+        borderTopRightRadius: BORDER_RADIUS.sm,
     },
     cornerBottomLeft: {
-        bottom: -CORNER_THICKNESS,
-        left: -CORNER_THICKNESS,
+        bottom: 0,
+        left: 0,
         borderBottomWidth: CORNER_THICKNESS,
         borderLeftWidth: CORNER_THICKNESS,
-        borderColor: COLORS.primary,
-        borderBottomLeftRadius: BORDER_RADIUS.md,
+        borderBottomLeftRadius: BORDER_RADIUS.sm,
     },
     cornerBottomRight: {
-        bottom: -CORNER_THICKNESS,
-        right: -CORNER_THICKNESS,
+        bottom: 0,
+        right: 0,
         borderBottomWidth: CORNER_THICKNESS,
         borderRightWidth: CORNER_THICKNESS,
-        borderColor: COLORS.primary,
-        borderBottomRightRadius: BORDER_RADIUS.md,
-    },
-    instructionContainer: {
-        marginTop: SPACING.xl,
-        paddingHorizontal: SPACING.lg,
-    },
-    instructionText: {
-        color: COLORS.textInverse,
-        fontSize: TYPOGRAPHY.sizes.md,
-        textAlign: 'center',
-        opacity: 0.9,
+        borderBottomRightRadius: BORDER_RADIUS.sm,
     },
 });
 

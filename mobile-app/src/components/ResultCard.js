@@ -1,81 +1,249 @@
+// Archival slab result card: compact 2.5:3.5 card tray + metadata + hero market estimate
 import React from 'react';
 import {
     View,
     Text,
-    Image,
+    Image as RNImage,
     StyleSheet,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+
+let ExpoImage = null;
+try {
+    // eslint-disable-next-line global-require
+    ExpoImage = require('expo-image').Image;
+} catch (_) {
+    ExpoImage = null;
+}
+const Image = ExpoImage || RNImage;
+
+import { CARD_ASPECT_RATIO, TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../utils/constants';
+import { useTheme } from '../utils/theme';
+import AppIcon from './ui/AppIcon';
+
+const RARE_VARIANT_REGEX = /\b(holo|foil|secret|alt\s*art|full\s*art|vmax|vstar|rainbow|gold|radiant|sir|sar|ur|promo)\b/i;
+
+const formatMarketPrice = (price, currency) => {
+    if (price === null || price === undefined || price === '') {
+        return { formatted: 'Unavailable', isAvailable: false };
+    }
+    const numeric = Number(price);
+    if (!Number.isFinite(numeric)) {
+        return { formatted: 'Unavailable', isAvailable: false };
+    }
+    try {
+        const formatted = new Intl.NumberFormat('en-US', {
+            style: 'currency',
+            currency: currency || 'USD',
+        }).format(numeric);
+        return { formatted, isAvailable: true };
+    } catch (_) {
+        return { formatted: `$${numeric.toFixed(2)}`, isAvailable: true };
+    }
+};
+
+const normalizeConfidencePercent = (confidence) => {
+    if (typeof confidence !== 'number' || !Number.isFinite(confidence)) {
+        return null;
+    }
+    const pct = confidence <= 1 ? confidence * 100 : confidence;
+    return Math.max(0, Math.min(100, Math.round(pct)));
+};
+
+const formatSetAndNumber = (setName, cardNumber) => {
+    if (setName && cardNumber) return `${setName} · #${cardNumber}`;
+    if (setName) return String(setName);
+    if (cardNumber) return `#${cardNumber}`;
+    return null;
+};
 
 const ResultCard = ({ result, style }) => {
+    const { colors } = useTheme();
     if (!result) return null;
 
-    const { cardName, variant, price, currency, confidence, imageUrl } = result;
+    const {
+        cardName,
+        set,
+        cardNumber,
+        variant,
+        price,
+        currency,
+        confidence,
+        imageUrl,
+    } = result;
 
-    // Format price
-    const formattedPrice = new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: currency || 'USD',
-    }).format(price);
+    const { formatted: formattedPrice, isAvailable: hasValidPrice } = formatMarketPrice(
+        price,
+        currency
+    );
+    const confidencePercent = normalizeConfidencePercent(confidence);
+    const setNumberText = formatSetAndNumber(set, cardNumber);
 
-    // Format confidence as percentage
-    const confidencePercent = confidence ? Math.round(confidence * 100) : null;
-
-    // Get confidence color
-    const getConfidenceColor = (conf) => {
-        if (conf >= 90) return COLORS.success;
-        if (conf >= 70) return COLORS.warning;
-        return COLORS.error;
+    const getConfidenceColor = (pct) => {
+        if (pct >= 90) return colors.success;
+        if (pct >= 70) return colors.warning;
+        return colors.error;
     };
 
+    const stampLabel = variant || setNumberText;
+    const isRareStamp = Boolean(stampLabel && RARE_VARIANT_REGEX.test(stampLabel));
+    const variantHasSetOrNumber = Boolean(
+        variant &&
+            ((set && variant.toLowerCase().includes(String(set).toLowerCase())) ||
+                (cardNumber && variant.includes(String(cardNumber))))
+    );
+    const showSeparateSetLine = Boolean(variant && setNumberText && !variantHasSetOrNumber);
+
     return (
-        <View style={[styles.container, style]}>
-            {/* Card image */}
-            <View style={styles.imageContainer}>
-                {imageUrl ? (
-                    <Image
-                        source={{ uri: imageUrl }}
-                        style={styles.cardImage}
-                        resizeMode="contain"
-                    />
-                ) : (
-                    <View style={styles.imagePlaceholder}>
-                        <Text style={styles.placeholderText}>No Image</Text>
-                    </View>
-                )}
+        <View
+            style={[
+                styles.container,
+                {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                },
+                style,
+            ]}
+        >
+            {/* Recessed archival slab tray framing the 2.5:3.5 card */}
+            <View
+                style={[
+                    styles.slabTray,
+                    {
+                        backgroundColor: colors.surfaceAlt,
+                        borderBottomColor: colors.border,
+                    },
+                ]}
+            >
+                <View
+                    style={[
+                        styles.cardFrame,
+                        {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.borderStrong,
+                        },
+                    ]}
+                >
+                    {imageUrl ? (
+                        <Image
+                            source={{ uri: imageUrl }}
+                            style={styles.cardImage}
+                            contentFit="contain"
+                            resizeMode="contain"
+                            cachePolicy="memory-disk"
+                        />
+                    ) : (
+                        <View style={styles.imagePlaceholder}>
+                            <AppIcon
+                                name="cards-outline"
+                                size={28}
+                                color={colors.textTertiary}
+                            />
+                            <Text
+                                style={[
+                                    styles.placeholderLabel,
+                                    { color: colors.textTertiary },
+                                ]}
+                            >
+                                NO PHOTO
+                            </Text>
+                        </View>
+                    )}
+                </View>
             </View>
 
-            {/* Card info */}
+            {/* Slab inscription & market valuation */}
             <View style={styles.infoContainer}>
-                {/* Card name */}
-                <Text style={styles.cardName} numberOfLines={2}>
+                {(stampLabel || showSeparateSetLine) ? (
+                    <View style={styles.stampRow}>
+                        {stampLabel ? (
+                            <View
+                                style={[
+                                    styles.variantStamp,
+                                    isRareStamp
+                                        ? {
+                                              backgroundColor: colors.goldSubtle,
+                                              borderColor: colors.gold,
+                                          }
+                                        : {
+                                              backgroundColor: colors.surfaceAlt,
+                                              borderColor: colors.border,
+                                          },
+                                ]}
+                            >
+                                <Text
+                                    style={[
+                                        styles.variantText,
+                                        {
+                                            color: isRareStamp
+                                                ? colors.gold
+                                                : colors.textSecondary,
+                                        },
+                                    ]}
+                                    numberOfLines={1}
+                                >
+                                    {stampLabel}
+                                </Text>
+                            </View>
+                        ) : null}
+
+                        {showSeparateSetLine ? (
+                            <Text
+                                style={[styles.setInlineText, { color: colors.textTertiary }]}
+                                numberOfLines={1}
+                            >
+                                {setNumberText}
+                            </Text>
+                        ) : null}
+                    </View>
+                ) : null}
+
+                <Text
+                    style={[styles.cardName, { color: colors.textPrimary }]}
+                    numberOfLines={2}
+                >
                     {cardName}
                 </Text>
 
-                {/* Variant badge */}
-                {variant && (
-                    <LinearGradient
-                        colors={[COLORS.primary, COLORS.accent]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={styles.variantBadge}
+                {/* Market Estimate */}
+                <View style={[styles.priceContainer, { borderTopColor: colors.border }]}>
+                    <View style={styles.priceHeaderRow}>
+                        <Text style={[styles.priceLabel, { color: colors.textTertiary }]}>
+                            MARKET EST.
+                        </Text>
+                        {hasValidPrice ? (
+                            <Text style={[styles.currencyTag, { color: colors.textTertiary }]}>
+                                {(currency || 'USD').toUpperCase()}
+                            </Text>
+                        ) : null}
+                    </View>
+                    <Text
+                        style={[
+                            styles.priceValue,
+                            !hasValidPrice && styles.priceUnavailable,
+                            {
+                                color: hasValidPrice ? colors.textPrimary : colors.textTertiary,
+                            },
+                        ]}
                     >
-                        <Text style={styles.variantText}>{variant}</Text>
-                    </LinearGradient>
-                )}
-
-                {/* Price */}
-                <View style={styles.priceContainer}>
-                    <Text style={styles.priceLabel}>Estimated Market Price</Text>
-                    <Text style={styles.priceValue}>{formattedPrice}</Text>
+                        {formattedPrice}
+                    </Text>
                 </View>
 
-                {/* Confidence score */}
-                {confidencePercent && (
+                {/* Match Confidence */}
+                {confidencePercent !== null ? (
                     <View style={styles.confidenceContainer}>
-                        <Text style={styles.confidenceLabel}>Confidence</Text>
-                        <View style={styles.confidenceBar}>
+                        <Text style={[styles.confidenceLabel, { color: colors.textSecondary }]}>
+                            Match Confidence
+                        </Text>
+                        <View
+                            style={[
+                                styles.confidenceBar,
+                                {
+                                    backgroundColor: colors.surfaceAlt,
+                                    borderColor: colors.border,
+                                },
+                            ]}
+                        >
                             <View
                                 style={[
                                     styles.confidenceFill,
@@ -95,7 +263,7 @@ const ResultCard = ({ result, style }) => {
                             {confidencePercent}%
                         </Text>
                     </View>
-                )}
+                ) : null}
             </View>
         </View>
     );
@@ -103,67 +271,96 @@ const ResultCard = ({ result, style }) => {
 
 const styles = StyleSheet.create({
     container: {
-        backgroundColor: COLORS.surface,
         borderRadius: BORDER_RADIUS.lg,
+        borderWidth: 1,
         overflow: 'hidden',
-        ...SHADOWS.md,
     },
-    imageContainer: {
+    slabTray: {
         width: '100%',
-        aspectRatio: 0.71, // Standard card aspect ratio
-        backgroundColor: COLORS.surfaceAlt,
+        paddingVertical: SPACING.md,
+        paddingHorizontal: SPACING.lg,
+        borderBottomWidth: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    cardFrame: {
+        width: 172,
+        aspectRatio: CARD_ASPECT_RATIO,
+        borderRadius: BORDER_RADIUS.sm,
+        borderWidth: 1,
+        overflow: 'hidden',
         alignItems: 'center',
         justifyContent: 'center',
     },
     cardImage: {
-        width: '90%',
-        height: '90%',
+        width: '100%',
+        height: '100%',
     },
     imagePlaceholder: {
         alignItems: 'center',
         justifyContent: 'center',
+        gap: SPACING.xs,
     },
-    placeholderText: {
-        color: COLORS.textTertiary,
-        fontSize: TYPOGRAPHY.sizes.md,
+    placeholderLabel: {
+        ...TYPOGRAPHY.presets.microLabel,
     },
     infoContainer: {
-        padding: SPACING.lg,
+        padding: SPACING.md + 4,
     },
-    cardName: {
-        fontSize: TYPOGRAPHY.sizes.xl,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.sm,
+    stampRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: SPACING.sm,
+        marginBottom: SPACING.xs + 2,
     },
-    variantBadge: {
-        alignSelf: 'flex-start',
-        paddingHorizontal: SPACING.md,
-        paddingVertical: 6,
-        borderRadius: BORDER_RADIUS.round,
-        marginBottom: SPACING.md,
-        ...SHADOWS.sm,
+    variantStamp: {
+        paddingHorizontal: SPACING.sm,
+        paddingVertical: 3,
+        borderRadius: BORDER_RADIUS.xs,
+        borderWidth: 1,
+        maxWidth: '100%',
     },
     variantText: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '700',
-        color: COLORS.textInverse,
+        fontFamily: TYPOGRAPHY.fontFamily.monoSemiBold,
+        fontSize: TYPOGRAPHY.sizes.micro,
+        letterSpacing: 0.4,
+        ...TYPOGRAPHY.tabular,
+    },
+    setInlineText: {
+        ...TYPOGRAPHY.presets.mono,
+        fontSize: TYPOGRAPHY.sizes.xs,
+    },
+    cardName: {
+        fontFamily: TYPOGRAPHY.fontFamily.extrabold,
+        fontSize: 22,
+        lineHeight: 27,
+        letterSpacing: -0.5,
     },
     priceContainer: {
-        marginTop: SPACING.sm,
+        marginTop: SPACING.md,
         paddingTop: SPACING.md,
         borderTopWidth: 1,
-        borderTopColor: COLORS.surfaceAlt,
+    },
+    priceHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 4,
     },
     priceLabel: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.textSecondary,
-        marginBottom: SPACING.xs,
+        ...TYPOGRAPHY.presets.microLabel,
+    },
+    currencyTag: {
+        ...TYPOGRAPHY.presets.microLabel,
     },
     priceValue: {
-        fontSize: TYPOGRAPHY.sizes.xxl,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
+        ...TYPOGRAPHY.presets.heroPrice,
+    },
+    priceUnavailable: {
+        fontSize: 24,
+        lineHeight: 30,
+        letterSpacing: -0.5,
     },
     confidenceContainer: {
         marginTop: SPACING.md,
@@ -171,27 +368,27 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     confidenceLabel: {
-        fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.textSecondary,
+        ...TYPOGRAPHY.presets.caption,
         marginRight: SPACING.sm,
     },
     confidenceBar: {
         flex: 1,
         height: 6,
-        backgroundColor: COLORS.surfaceAlt,
-        borderRadius: 3,
+        borderRadius: BORDER_RADIUS.xs,
+        borderWidth: 1,
         overflow: 'hidden',
         marginRight: SPACING.sm,
     },
     confidenceFill: {
         height: '100%',
-        borderRadius: 3,
+        borderRadius: BORDER_RADIUS.xs,
     },
     confidenceValue: {
+        ...TYPOGRAPHY.presets.monoSemiBold,
         fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        minWidth: 40,
+        minWidth: 42,
         textAlign: 'right',
+        ...TYPOGRAPHY.tabular,
     },
 });
 

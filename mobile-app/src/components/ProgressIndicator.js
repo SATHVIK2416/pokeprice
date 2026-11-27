@@ -1,211 +1,159 @@
-// Custom progress indicator component
+// Linear progress track with tabular percentage readout
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
-import { COLORS, TYPOGRAPHY, SPACING } from '../utils/constants';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 
 const ProgressIndicator = ({
     progress = 0,
-    size = 120,
-    strokeWidth = 8,
-    status = 'Uploading...',
+    status = 'Isolating card frame…',
+    style,
 }) => {
-    const rotateAnim = useRef(new Animated.Value(0)).current;
-    const progressAnim = useRef(new Animated.Value(0)).current;
-    const pulse1 = useRef(new Animated.Value(0)).current;
-    const pulse2 = useRef(new Animated.Value(0)).current;
+    const { colors } = useTheme();
+    const numeric = Number(progress);
+    const clampedProgress = Math.max(0, Math.min(100, Number.isFinite(numeric) ? numeric : 0));
+    const isDeterminate = clampedProgress > 0;
+
+    const progressAnim = useRef(new Animated.Value(clampedProgress)).current;
+    const sweepAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
-        // Animate progress value
         Animated.timing(progressAnim, {
-            toValue: progress,
-            duration: 300,
+            toValue: clampedProgress,
+            duration: 240,
+            easing: Easing.out(Easing.cubic),
             useNativeDriver: false,
         }).start();
-    }, [progress]);
+    }, [clampedProgress, progressAnim]);
 
     useEffect(() => {
-        // Continuous rotation for indeterminate state
-        if (progress === 0) {
-            Animated.loop(
-                Animated.timing(rotateAnim, {
-                    toValue: 1,
-                    duration: 1500,
-                    easing: Easing.linear,
-                    useNativeDriver: true,
-                })
-            ).start();
-
-            // Ripple pulse loop
-            const createPulse = (value, delay) => {
-                return Animated.loop(
-                    Animated.sequence([
-                        Animated.delay(delay),
-                        Animated.timing(value, {
-                            toValue: 1,
-                            duration: 2000,
-                            easing: Easing.out(Easing.ease),
-                            useNativeDriver: true,
-                        }),
-                        Animated.timing(value, {
-                            toValue: 0,
-                            duration: 0,
-                            useNativeDriver: true,
-                        })
-                    ])
-                );
-            };
-
-            Animated.parallel([
-                createPulse(pulse1, 0),
-                createPulse(pulse2, 1000),
-            ]).start();
+        if (!isDeterminate) {
+            const loop = Animated.loop(
+                Animated.sequence([
+                    Animated.timing(sweepAnim, {
+                        toValue: 1,
+                        duration: 950,
+                        easing: Easing.inOut(Easing.cubic),
+                        useNativeDriver: false,
+                    }),
+                    Animated.timing(sweepAnim, {
+                        toValue: 0,
+                        duration: 950,
+                        easing: Easing.inOut(Easing.cubic),
+                        useNativeDriver: false,
+                    }),
+                ])
+            );
+            loop.start();
+            return () => loop.stop();
         }
-    }, [progress]);
+        sweepAnim.setValue(0);
+    }, [isDeterminate, sweepAnim]);
 
-    const rotation = rotateAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '360deg'],
-    });
-
-    const circumference = 2 * Math.PI * ((size - strokeWidth) / 2);
-
-    const strokeDashoffset = progressAnim.interpolate({
+    const fillWidth = progressAnim.interpolate({
         inputRange: [0, 100],
-        outputRange: [circumference, 0],
+        outputRange: ['0%', '100%'],
+        extrapolate: 'clamp',
     });
 
-    const scale1 = pulse1.interpolate({
+    const sweepLeft = sweepAnim.interpolate({
         inputRange: [0, 1],
-        outputRange: [1, 1.8],
-    });
-    const opacity1 = pulse1.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0.5, 0],
-    });
-
-    const scale2 = pulse2.interpolate({
-        inputRange: [0, 1],
-        outputRange: [1, 1.8],
-    });
-    const opacity2 = pulse2.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0.5, 0],
+        outputRange: ['0%', '68%'],
     });
 
     return (
-        <View style={styles.container}>
-            <View style={[styles.progressContainer, { width: size, height: size }]}>
-                {/* Concentric animated pulse rings */}
-                {progress === 0 && (
-                    <>
-                        <Animated.View
-                            style={[
-                                styles.pulseRing,
-                                {
-                                    width: size,
-                                    height: size,
-                                    borderRadius: size / 2,
-                                    transform: [{ scale: scale1 }],
-                                    opacity: opacity1,
-                                },
-                            ]}
-                        />
-                        <Animated.View
-                            style={[
-                                styles.pulseRing,
-                                {
-                                    width: size,
-                                    height: size,
-                                    borderRadius: size / 2,
-                                    transform: [{ scale: scale2 }],
-                                    opacity: opacity2,
-                                },
-                            ]}
-                        />
-                    </>
-                )}
-
-                {/* Background circle */}
-                <View
+        <View style={[styles.container, style]}>
+            <View style={styles.headerRow}>
+                <Text
+                    style={[styles.statusText, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                >
+                    {status}
+                </Text>
+                <Text
                     style={[
-                        styles.backgroundCircle,
-                        {
-                            width: size,
-                            height: size,
-                            borderRadius: size / 2,
-                            borderWidth: strokeWidth,
-                        },
+                        styles.percentText,
+                        { color: isDeterminate ? colors.primaryText : colors.textTertiary },
                     ]}
-                />
-
-                {/* SVG-like progress arc using View borders */}
-                <Animated.View
-                    style={[
-                        styles.progressArc,
-                        {
-                            width: size,
-                            height: size,
-                            borderRadius: size / 2,
-                            borderWidth: strokeWidth,
-                            transform: progress === 0 ? [{ rotate: rotation }] : [],
-                        },
-                    ]}
-                />
-
-                {/* Percentage text */}
-                <View style={styles.textContainer}>
-                    <Text style={styles.progressText}>
-                        {progress > 0 ? `${Math.round(progress)}%` : ''}
-                    </Text>
-                </View>
+                >
+                    {`${Math.round(clampedProgress)}%`}
+                </Text>
             </View>
 
-            {/* Status text */}
-            <Text style={styles.statusText}>{status}</Text>
+            <View
+                style={[
+                    styles.track,
+                    {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: colors.border,
+                    },
+                ]}
+            >
+                {isDeterminate ? (
+                    <Animated.View
+                        style={[
+                            styles.fill,
+                            {
+                                backgroundColor: colors.primary,
+                                width: fillWidth,
+                            },
+                        ]}
+                    />
+                ) : (
+                    <Animated.View
+                        style={[
+                            styles.indeterminateFill,
+                            {
+                                backgroundColor: colors.primary,
+                                left: sweepLeft,
+                            },
+                        ]}
+                    />
+                )}
+            </View>
         </View>
     );
 };
 
 const styles = StyleSheet.create({
     container: {
-        alignItems: 'center',
-        justifyContent: 'center',
+        width: '100%',
+        maxWidth: 320,
     },
-    progressContainer: {
-        position: 'relative',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    backgroundCircle: {
-        position: 'absolute',
-        borderColor: COLORS.surfaceAlt,
-    },
-    pulseRing: {
-        position: 'absolute',
-        borderWidth: 1.5,
-        borderColor: COLORS.primary,
-        backgroundColor: COLORS.primary + '08',
-    },
-    progressArc: {
-        position: 'absolute',
-        borderColor: 'transparent',
-        borderTopColor: COLORS.primary,
-        borderRightColor: COLORS.primary,
-    },
-    textContainer: {
-        position: 'absolute',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    progressText: {
-        fontSize: TYPOGRAPHY.sizes.xl,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
+    headerRow: {
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        justifyContent: 'space-between',
+        marginBottom: SPACING.sm,
     },
     statusText: {
-        marginTop: SPACING.md,
+        ...TYPOGRAPHY.presets.bodyStrong,
+        flex: 1,
+        marginRight: SPACING.sm,
+    },
+    percentText: {
+        ...TYPOGRAPHY.presets.monoSemiBold,
         fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textSecondary,
+        ...TYPOGRAPHY.tabular,
+    },
+    track: {
+        width: '100%',
+        height: 6,
+        borderRadius: BORDER_RADIUS.xs,
+        borderWidth: 1,
+        overflow: 'hidden',
+        position: 'relative',
+    },
+    fill: {
+        height: '100%',
+        borderRadius: BORDER_RADIUS.xs,
+    },
+    indeterminateFill: {
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        width: '32%',
+        borderRadius: BORDER_RADIUS.xs,
     },
 });
 
