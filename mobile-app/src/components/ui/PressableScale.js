@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { Pressable, Animated, StyleSheet } from 'react-native';
 import { MOTION } from '../../utils/constants';
 
-// Standard tappable with a uniform scale-down spring so every press in the app feels the same
+// Standard tappable with crisp mechanical press scale (0.98)
 const PressableScale = ({
     children,
     onPress,
@@ -29,8 +29,35 @@ const PressableScale = ({
         }).start();
     };
 
-    const flatStyle = StyleSheet.flatten(style);
-    const hasFlex = flatStyle && (flatStyle.flex !== undefined || flatStyle.flexGrow !== undefined);
+    const flatStyle = StyleSheet.flatten(style) || {};
+    const flatContainerStyle = StyleSheet.flatten(containerStyle);
+    const {
+        flex,
+        flexGrow,
+        flexShrink,
+        flexBasis,
+        alignSelf,
+        ...innerStyle
+    } = flatStyle;
+
+    const hasFlex =
+        (flex !== undefined && flex !== 0) ||
+        (flexGrow !== undefined && flexGrow > 0) ||
+        flexBasis !== undefined;
+
+    const outerLayoutStyle = {};
+    if (flex !== undefined) outerLayoutStyle.flex = flex;
+    if (flexGrow !== undefined) outerLayoutStyle.flexGrow = flexGrow;
+    if (flexShrink !== undefined) outerLayoutStyle.flexShrink = flexShrink;
+    if (flexBasis !== undefined) outerLayoutStyle.flexBasis = flexBasis;
+    if (alignSelf !== undefined) outerLayoutStyle.alignSelf = alignSelf;
+    const hasOuterLayout = Object.keys(outerLayoutStyle).length > 0;
+
+    const shouldFillWidth = hasFlex || alignSelf === 'stretch';
+    const shouldFillHeight =
+        hasFlex &&
+        flatStyle.height === undefined &&
+        flatContainerStyle?.height !== undefined;
 
     return (
         <Pressable
@@ -40,16 +67,17 @@ const PressableScale = ({
             onPressOut={handlePressOut}
             disabled={disabled}
             accessibilityRole="button"
-            style={({ pressed }) => [
-                hasFlex && { flex: flatStyle.flex, flexGrow: flatStyle.flexGrow },
+            style={[
+                hasOuterLayout && outerLayoutStyle,
                 containerStyle,
             ]}
             {...props}
         >
             <Animated.View
                 style={[
-                    style,
-                    hasFlex && { width: '100%' },
+                    innerStyle,
+                    shouldFillWidth && styles.fullWidth,
+                    shouldFillHeight && styles.fullHeight,
                     { transform: [{ scale }] },
                     disabled && styles.disabled,
                 ]}
@@ -61,6 +89,12 @@ const PressableScale = ({
 };
 
 const styles = StyleSheet.create({
+    fullWidth: {
+        width: '100%',
+    },
+    fullHeight: {
+        height: '100%',
+    },
     disabled: {
         opacity: 0.55,
     },

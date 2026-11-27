@@ -1,10 +1,10 @@
 import React from 'react';
 import { View, ScrollView, KeyboardAvoidingView, StyleSheet, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { COLORS, SPACING } from '../../utils/constants';
+import { SPACING } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
 
-// Shared screen wrapper: safe-area aware, optional scroll + keyboard avoidance,
-// consistent background. Fixes keyboard clipping when used with scroll + keyboardAvoid.
+// Shared screen wrapper: theme-aware, safe-area aware, optional scroll + keyboard avoidance
 const Screen = ({
     children,
     scroll = false,
@@ -16,6 +16,8 @@ const Screen = ({
     refreshControl,
     ...props
 }) => {
+    const { colors } = useTheme();
+
     const body = scroll ? (
         <ScrollView
             style={styles.flex}
@@ -38,11 +40,11 @@ const Screen = ({
     );
 
     return (
-        <SafeAreaView style={styles.container} edges={edges}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={edges}>
             {keyboardAvoid ? (
                 <KeyboardAvoidingView
                     style={styles.flex}
-                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    behavior={Platform.OS === 'web' ? undefined : 'padding'}
                 >
                     {body}
                 </KeyboardAvoidingView>
@@ -56,7 +58,6 @@ const Screen = ({
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: COLORS.background,
     },
     flex: {
         flex: 1,

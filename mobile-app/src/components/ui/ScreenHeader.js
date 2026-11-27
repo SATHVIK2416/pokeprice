@@ -1,67 +1,130 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { COLORS, TYPOGRAPHY, SPACING } from '../../utils/constants';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
+import AppIcon from './AppIcon';
 import PressableScale from './PressableScale';
 
-// Shared screen header: centered title with optional left/right actions.
-// Default left is a back arrow via `onBack`; pass `left`/`right` as
-// { icon, onPress, accessibilityLabel, color } for custom icon actions.
-const ScreenHeader = ({ title, onBack, left, right, subtitle }) => {
+// Shared screen header: centered title with 1px hairline-bordered left/right action buttons
+const ScreenHeader = ({
+    title,
+    onBack,
+    left,
+    right,
+    subtitle,
+    borderBottom = false,
+    showBorder = false,
+    maxWidth,
+    contentContainerStyle,
+    style,
+}) => {
+    const { colors } = useTheme();
+    const hasBorder = Boolean(borderBottom || showBorder);
+
     const leftAction =
         left || (onBack
-            ? { icon: 'chevron-back', onPress: onBack, accessibilityLabel: 'Go back' }
+            ? { icon: 'chevron-left', onPress: onBack, accessibilityLabel: 'Go back' }
             : null);
 
-    return (
-        <View style={styles.container}>
+    const headerContent = (
+        <>
             <View style={styles.side}>
-                {leftAction && (
+                {leftAction ? (
                     <PressableScale
                         onPress={leftAction.onPress}
-                        style={styles.iconButton}
+                        style={[
+                            styles.iconButton,
+                            {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.border,
+                            },
+                        ]}
                         accessibilityLabel={leftAction.accessibilityLabel || leftAction.label}
                     >
-                        <Ionicons
+                        <AppIcon
                             name={leftAction.icon}
-                            size={24}
-                            color={leftAction.color || COLORS.textPrimary}
+                            family={leftAction.family}
+                            size={20}
+                            color={leftAction.color || colors.textPrimary}
                         />
                     </PressableScale>
-                )}
+                ) : null}
             </View>
 
             <View style={styles.center}>
-                <Text style={styles.title} numberOfLines={1}>
+                <Text style={[styles.title, { color: colors.textPrimary }]} numberOfLines={1}>
                     {title}
                 </Text>
                 {subtitle ? (
-                    <Text style={styles.subtitle} numberOfLines={1}>
+                    <Text style={[styles.subtitle, { color: colors.textTertiary }]} numberOfLines={1}>
                         {subtitle}
                     </Text>
                 ) : null}
             </View>
 
             <View style={styles.side}>
-                {right && (
+                {right ? (
                     <PressableScale
                         onPress={right.onPress}
-                        style={styles.iconButton}
+                        style={[
+                            styles.iconButton,
+                            {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.border,
+                            },
+                        ]}
                         accessibilityLabel={right.accessibilityLabel || right.label}
                     >
-                        <Ionicons
+                        <AppIcon
                             name={right.icon}
-                            size={22}
-                            color={right.color || COLORS.textPrimary}
+                            family={right.family}
+                            size={20}
+                            color={right.color || colors.textPrimary}
                         />
                     </PressableScale>
-                )}
+                ) : null}
             </View>
+        </>
+    );
+
+    const borderStyle = hasBorder
+        ? {
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+          }
+        : null;
+
+    if (maxWidth !== undefined || contentContainerStyle !== undefined) {
+        return (
+            <View style={[styles.outer, borderStyle, style]}>
+                <View
+                    style={[
+                        styles.container,
+                        maxWidth !== undefined && {
+                            maxWidth,
+                            width: '100%',
+                            alignSelf: 'center',
+                        },
+                        contentContainerStyle,
+                    ]}
+                >
+                    {headerContent}
+                </View>
+            </View>
+        );
+    }
+
+    return (
+        <View style={[styles.container, borderStyle, style]}>
+            {headerContent}
         </View>
     );
 };
 
 const styles = StyleSheet.create({
+    outer: {
+        width: '100%',
+    },
     container: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -79,20 +142,20 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     title: {
+        fontFamily: TYPOGRAPHY.fontFamily.bold,
         fontSize: TYPOGRAPHY.sizes.lg,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
+        letterSpacing: -0.3,
     },
     subtitle: {
+        fontFamily: TYPOGRAPHY.fontFamily.medium,
         fontSize: TYPOGRAPHY.sizes.xs,
-        color: COLORS.textTertiary,
-        marginTop: 1,
+        marginTop: 2,
     },
     iconButton: {
         width: 40,
         height: 40,
-        borderRadius: 20,
-        backgroundColor: COLORS.surface,
+        borderRadius: BORDER_RADIUS.md,
+        borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
     },

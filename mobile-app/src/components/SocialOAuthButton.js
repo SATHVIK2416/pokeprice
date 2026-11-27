@@ -1,18 +1,17 @@
 import React, { useState } from 'react';
 import {
-    TouchableOpacity,
     Text,
     StyleSheet,
     ActivityIndicator,
     View,
-    Alert,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
 import { useOAuth } from '@clerk/clerk-expo';
 import { useWarmUpBrowser } from '../hooks/useWarmUpBrowser';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../utils/constants';
+import { useTheme } from '../utils/theme';
+import { AppIcon, PressableScale, useToast } from './ui';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -22,6 +21,8 @@ const SocialOAuthButton = ({
     label = 'Continue with Google',
 }) => {
     useWarmUpBrowser();
+    const { colors } = useTheme();
+    const showToast = useToast();
     const [isLoading, setIsLoading] = useState(false);
 
     const { startOAuthFlow } = useOAuth({ strategy: 'oauth_google' });
@@ -40,7 +41,7 @@ const SocialOAuthButton = ({
 
             if (createdSessionId && setActive) {
                 await setActive({ session: createdSessionId });
-                Alert.alert('Welcome to PokéPrice! 🎉', 'You have successfully signed in with Google.');
+                showToast?.('Signed in with Google', 'success');
                 if (onSuccess) {
                     onSuccess(createdSessionId);
                 }
@@ -58,7 +59,7 @@ const SocialOAuthButton = ({
                 }
             }
         } catch (err) {
-            console.error('Google OAuth Error:', err);
+            if (typeof __DEV__ !== "undefined" && __DEV__) console.warn('Google OAuth failed:', err?.errors?.[0]?.message || err?.message);
             const errorMessage = err?.errors?.[0]?.message || err?.message || 'Google Sign-In failed';
             if (onError) {
                 onError(errorMessage);
@@ -69,21 +70,33 @@ const SocialOAuthButton = ({
     };
 
     return (
-        <TouchableOpacity
-            style={[styles.button, isLoading && styles.buttonDisabled]}
+        <PressableScale
+            style={[
+                styles.button,
+                {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.borderStrong,
+                },
+            ]}
             onPress={handlePress}
             disabled={isLoading}
-            activeOpacity={0.85}
+            accessibilityLabel={label}
         >
             {isLoading ? (
-                <ActivityIndicator color={COLORS.textPrimary} size="small" />
+                <ActivityIndicator color={colors.textPrimary} size="small" />
             ) : (
                 <View style={styles.content}>
-                    <Ionicons name="logo-google" size={20} color="#EA4335" style={styles.icon} />
-                    <Text style={styles.label}>{label}</Text>
+                    <AppIcon
+                        name="google"
+                        family="mci"
+                        size={18}
+                        color={colors.textPrimary}
+                        style={styles.icon}
+                    />
+                    <Text style={[styles.label, { color: colors.textPrimary }]}>{label}</Text>
                 </View>
             )}
-        </TouchableOpacity>
+        </PressableScale>
     );
 };
 
@@ -92,17 +105,11 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: COLORS.surface,
         borderWidth: 1,
-        borderColor: COLORS.border,
-        borderRadius: BORDER_RADIUS.round,
-        paddingVertical: SPACING.md,
+        borderRadius: BORDER_RADIUS.md,
+        height: 50,
         paddingHorizontal: SPACING.lg,
         width: '100%',
-        ...SHADOWS.sm,
-    },
-    buttonDisabled: {
-        opacity: 0.7,
     },
     content: {
         flexDirection: 'row',
@@ -110,12 +117,11 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     icon: {
-        marginRight: SPACING.sm,
+        marginRight: SPACING.sm + 2,
     },
     label: {
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
         fontSize: TYPOGRAPHY.sizes.md,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
     },
 });
 

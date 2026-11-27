@@ -1,133 +1,121 @@
 import React from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import {
-    COLORS,
     TYPOGRAPHY,
     SPACING,
     BORDER_RADIUS,
-    SHADOWS,
 } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
+import AppIcon from './AppIcon';
 import PressableScale from './PressableScale';
 
-// Unified button: primary (gradient pill), secondary (bordered), danger, text
+// Unified architectural button: primary (solid crimson), secondary (1px hairline), ghost (or 'text'), danger
 const AppButton = ({
     title,
     onPress,
     icon,
+    iconFamily,
     variant = 'primary',
     size = 'lg',
     loading = false,
     disabled = false,
     style,
     textStyle,
+    accessibilityLabel,
+    testID,
 }) => {
+    const { colors } = useTheme();
     const isPrimary = variant === 'primary';
     const isDanger = variant === 'danger';
-    const isText = variant === 'text';
-    const height = size === 'lg' ? 54 : 44;
-    const iconColor = isPrimary ? COLORS.textInverse : isDanger ? COLORS.error : isText ? COLORS.primary : COLORS.textPrimary;
+    const isGhost = variant === 'ghost' || variant === 'text';
 
-    const content = (
-        <View style={styles.content}>
-            {loading ? (
-                <ActivityIndicator
-                    size="small"
-                    color={isPrimary ? COLORS.textInverse : isDanger ? COLORS.error : COLORS.primary}
-                />
-            ) : (
-                <>
-                    {icon && (
-                        <Ionicons
-                            name={icon}
-                            size={size === 'lg' ? 20 : 18}
-                            color={iconColor}
-                            style={styles.icon}
-                        />
-                    )}
-                    <Text
-                        style={[
-                            styles.text,
-                            { fontSize: size === 'lg' ? TYPOGRAPHY.sizes.md : TYPOGRAPHY.sizes.sm },
-                            isPrimary && styles.textPrimaryVariant,
-                            isDanger && styles.textDanger,
-                            isText && styles.textTextVariant,
-                            textStyle,
-                        ]}
-                        numberOfLines={1}
-                    >
-                        {title}
-                    </Text>
-                </>
-            )}
-        </View>
-    );
+    const height = size === 'lg' ? 50 : size === 'sm' ? 36 : 44;
+    const fontSize =
+        size === 'lg' ? TYPOGRAPHY.sizes.md : size === 'sm' ? TYPOGRAPHY.sizes.xs : TYPOGRAPHY.sizes.sm;
+    const iconSize = size === 'lg' ? 18 : size === 'sm' ? 15 : 16;
 
-    if (isPrimary) {
-        return (
-            <PressableScale
-                onPress={onPress}
-                disabled={disabled || loading}
-                accessibilityLabel={title}
-                style={[styles.base, { height }, styles.primaryShadow, style]}
-            >
-                <LinearGradient
-                    colors={[COLORS.gradientStart, COLORS.gradientEnd]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={[styles.gradient, { height }]}
-                >
-                    {content}
-                </LinearGradient>
-            </PressableScale>
-        );
-    }
+    const iconColor = isPrimary
+        ? colors.textInverse
+        : isDanger
+        ? colors.error
+        : isGhost
+        ? colors.primaryText
+        : colors.textPrimary;
+
+    const variantStyle = isPrimary
+        ? { backgroundColor: colors.primary }
+        : isDanger
+        ? {
+              backgroundColor: colors.errorSubtle,
+              borderWidth: 1,
+              borderColor: colors.error,
+          }
+        : isGhost
+        ? { backgroundColor: 'transparent' }
+        : {
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.borderStrong,
+          };
+
+    const labelColor = isPrimary
+        ? colors.textInverse
+        : isDanger
+        ? colors.error
+        : isGhost
+        ? colors.primaryText
+        : colors.textPrimary;
 
     return (
         <PressableScale
             onPress={onPress}
             disabled={disabled || loading}
-            accessibilityLabel={title}
-            style={[
-                styles.base,
-                { height },
-                isDanger ? styles.danger : isText ? styles.textVariant : styles.secondary,
-                style,
-            ]}
+            accessibilityLabel={accessibilityLabel || title}
+            testID={testID}
+            style={[styles.base, { height }, variantStyle, style]}
         >
-            {content}
+            <View style={styles.content}>
+                {loading ? (
+                    <ActivityIndicator size="small" color={iconColor} />
+                ) : (
+                    <>
+                        {icon ? (
+                            <AppIcon
+                                name={icon}
+                                family={iconFamily}
+                                size={iconSize}
+                                color={iconColor}
+                                style={styles.icon}
+                            />
+                        ) : null}
+                        <Text
+                            style={[
+                                styles.text,
+                                {
+                                    fontSize,
+                                    color: labelColor,
+                                    fontFamily: isGhost
+                                        ? TYPOGRAPHY.fontFamily.semibold
+                                        : TYPOGRAPHY.fontFamily.bold,
+                                },
+                                textStyle,
+                            ]}
+                            numberOfLines={1}
+                        >
+                            {title}
+                        </Text>
+                    </>
+                )}
+            </View>
         </PressableScale>
     );
 };
 
 const styles = StyleSheet.create({
     base: {
-        borderRadius: BORDER_RADIUS.round,
+        borderRadius: BORDER_RADIUS.md,
         overflow: 'hidden',
         alignSelf: 'stretch',
-    },
-    primaryShadow: {
-        ...SHADOWS.md,
-    },
-    gradient: {
-        borderRadius: BORDER_RADIUS.round,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    secondary: {
-        backgroundColor: COLORS.surface,
-        borderWidth: 1,
-        borderColor: COLORS.border,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    danger: {
-        backgroundColor: COLORS.errorLight,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    textVariant: {
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -141,18 +129,7 @@ const styles = StyleSheet.create({
         marginRight: SPACING.sm,
     },
     text: {
-        fontWeight: '700',
-        color: COLORS.textPrimary,
-    },
-    textPrimaryVariant: {
-        color: COLORS.textInverse,
-    },
-    textDanger: {
-        color: COLORS.error,
-    },
-    textTextVariant: {
-        color: COLORS.primary,
-        fontWeight: '600',
+        letterSpacing: -0.1,
     },
 });
 

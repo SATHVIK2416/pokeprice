@@ -1,28 +1,32 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, PanResponder, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { COLORS, BORDER_RADIUS, SPACING } from '../../utils/constants';
+import { BORDER_RADIUS } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
+import AppIcon from './AppIcon';
 import PressableScale from './PressableScale';
 
 const ACTION_WIDTH = 76;
 
 // Swipe-left-to-reveal delete row. Parent controls which row is open via
 // isOpen/onWillOpen so only one row is open at a time.
-const SwipeToDelete = ({ children, onDelete, isOpen, onWillOpen }) => {
+// Spacing between rows belongs on the list separator or row itself (no double marginBottom).
+const SwipeToDelete = ({ children, onDelete, isOpen, onWillOpen, style }) => {
+    const { colors } = useTheme();
     const translateX = useRef(new Animated.Value(0)).current;
     const dragStartValue = useRef(0);
 
     const snapTo = (value) => {
         Animated.spring(translateX, {
             toValue: value,
-            tension: 300,
-            friction: 25,
+            tension: 340,
+            friction: 26,
             useNativeDriver: true,
         }).start();
     };
 
     useEffect(() => {
         if (!isOpen) snapTo(0);
+        else snapTo(-ACTION_WIDTH);
     }, [isOpen]);
 
     const panResponder = useRef(
@@ -62,18 +66,21 @@ const SwipeToDelete = ({ children, onDelete, isOpen, onWillOpen }) => {
     };
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, style]}>
             <View style={styles.action}>
                 <PressableScale
                     onPress={handleDelete}
-                    style={styles.deleteButton}
+                    style={[styles.deleteButton, { backgroundColor: colors.error }]}
                     accessibilityLabel="Delete scan"
                 >
-                    <Ionicons name="trash-outline" size={22} color={COLORS.textInverse} />
+                    <AppIcon name="trash-2" size={20} color={colors.textInverse} />
                 </PressableScale>
             </View>
             <Animated.View
-                style={[styles.content, { transform: [{ translateX }] }]}
+                style={[
+                    styles.content,
+                    { backgroundColor: colors.background, transform: [{ translateX }] },
+                ]}
                 {...panResponder.panHandlers}
             >
                 {children}
@@ -85,7 +92,8 @@ const SwipeToDelete = ({ children, onDelete, isOpen, onWillOpen }) => {
 const styles = StyleSheet.create({
     container: {
         position: 'relative',
-        marginBottom: SPACING.sm,
+        borderRadius: BORDER_RADIUS.md,
+        overflow: 'hidden',
     },
     action: {
         ...StyleSheet.absoluteFillObject,
@@ -94,13 +102,12 @@ const styles = StyleSheet.create({
     deleteButton: {
         width: ACTION_WIDTH,
         height: '100%',
-        backgroundColor: COLORS.error,
         borderRadius: BORDER_RADIUS.md,
         alignItems: 'center',
         justifyContent: 'center',
     },
     content: {
-        backgroundColor: COLORS.background,
+        width: '100%',
     },
 });
 

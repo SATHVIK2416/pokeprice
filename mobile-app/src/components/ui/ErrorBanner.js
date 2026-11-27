@@ -1,32 +1,44 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
+import AppIcon from './AppIcon';
 import PressableScale from './PressableScale';
 
 // Shared inline error banner for form screens
-const ErrorBanner = ({ message, onDismiss }) => {
+const ErrorBanner = ({ message, onDismiss, style }) => {
+    const { colors } = useTheme();
+
     if (!message) return null;
 
     return (
-        <View style={styles.container}>
-            <Ionicons
+        <View
+            style={[
+                styles.container,
+                {
+                    backgroundColor: colors.errorSubtle,
+                    borderColor: colors.error,
+                },
+                style,
+            ]}
+        >
+            <AppIcon
                 name="alert-circle"
-                size={20}
-                color={COLORS.error}
+                size={18}
+                color={colors.error}
                 style={styles.icon}
             />
-            <Text style={styles.message}>{message}</Text>
-            {onDismiss && (
+            <Text style={[styles.message, { color: colors.error }]}>{message}</Text>
+            {onDismiss ? (
                 <PressableScale
                     onPress={onDismiss}
                     style={styles.close}
                     accessibilityLabel="Dismiss error"
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                    <Ionicons name="close" size={18} color={COLORS.error} />
+                    <AppIcon name="x" size={16} color={colors.error} />
                 </PressableScale>
-            )}
+            ) : null}
         </View>
     );
 };
@@ -35,10 +47,10 @@ const styles = StyleSheet.create({
     container: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: COLORS.errorLight,
+        borderWidth: 1,
         borderRadius: BORDER_RADIUS.md,
         paddingHorizontal: SPACING.md,
-        paddingVertical: SPACING.sm + 4,
+        paddingVertical: SPACING.sm + 3,
         marginBottom: SPACING.md,
     },
     icon: {
@@ -46,9 +58,9 @@ const styles = StyleSheet.create({
     },
     message: {
         flex: 1,
+        fontFamily: TYPOGRAPHY.fontFamily.medium,
         fontSize: TYPOGRAPHY.sizes.sm,
-        color: COLORS.error,
-        fontWeight: '500',
+        lineHeight: 19,
     },
     close: {
         marginLeft: SPACING.sm,

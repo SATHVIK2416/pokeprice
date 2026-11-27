@@ -1,4 +1,6 @@
 // Shared UI kit exports
+export { default as AppIcon } from './AppIcon';
+export { default as BrandMark } from './BrandMark';
 export { default as PressableScale } from './PressableScale';
 export { default as AppButton } from './AppButton';
 export { default as ScreenHeader } from './ScreenHeader';

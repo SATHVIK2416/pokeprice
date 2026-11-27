@@ -7,21 +7,19 @@ import React, {
     useState,
 } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../../utils/constants';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS, MOTION } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
+import AppIcon from './AppIcon';
 
 const ToastContext = createContext(null);
 
 // useToast() returns show(message, type) - type: 'success' | 'error' | 'info'
 export const useToast = () => useContext(ToastContext);
 
-const TYPE_STYLES = {
-    success: { icon: 'checkmark-circle', color: COLORS.success },
-    error: { icon: 'alert-circle', color: COLORS.error },
-    info: { icon: 'information-circle', color: COLORS.info },
-};
-
 export const ToastProvider = ({ children }) => {
+    const { colors } = useTheme();
+    const insets = useSafeAreaInsets();
     const [toast, setToast] = useState(null);
     const anim = useRef(new Animated.Value(0)).current;
     const hideTimer = useRef(null);
@@ -29,7 +27,7 @@ export const ToastProvider = ({ children }) => {
     const hide = useCallback(() => {
         Animated.timing(anim, {
             toValue: 0,
-            duration: 250,
+            duration: MOTION.duration.normal,
             useNativeDriver: true,
         }).start(() => setToast(null));
     }, [anim]);
@@ -40,9 +38,7 @@ export const ToastProvider = ({ children }) => {
             setToast({ message, type });
             Animated.spring(anim, {
                 toValue: 1,
-                tension: 200,
-                friction: 20,
-                useNativeDriver: true,
+                ...MOTION.springGentle,
             }).start();
             hideTimer.current = setTimeout(hide, duration);
         },
@@ -51,39 +47,51 @@ export const ToastProvider = ({ children }) => {
 
     useEffect(() => () => hideTimer.current && clearTimeout(hideTimer.current), []);
 
-    const typeStyle = toast ? TYPE_STYLES[toast.type] || TYPE_STYLES.info : null;
+    const typeMeta = toast
+        ? {
+              success: { icon: 'check-circle', color: colors.success },
+              error: { icon: 'alert-circle', color: colors.error },
+              info: { icon: 'info', color: colors.info },
+          }[toast.type] || { icon: 'info', color: colors.info }
+        : null;
+
+    const topPadding = Math.max(insets?.top || 0, SPACING.sm) + SPACING.sm;
 
     return (
         <ToastContext.Provider value={show}>
             {children}
-            {toast && typeStyle && (
-                <View style={styles.overlay} pointerEvents="box-none">
+            {toast && typeMeta ? (
+                <View style={[styles.overlay, { paddingTop: topPadding }]} pointerEvents="box-none">
                     <Animated.View
                         style={[
                             styles.toast,
                             {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.borderStrong,
                                 opacity: anim,
                                 transform: [
                                     {
                                         translateY: anim.interpolate({
                                             inputRange: [0, 1],
-                                            outputRange: [-24, 0],
+                                            outputRange: [-18, 0],
                                         }),
                                     },
                                 ],
                             },
                         ]}
                     >
-                        <Ionicons
-                            name={typeStyle.icon}
-                            size={20}
-                            color={typeStyle.color}
+                        <AppIcon
+                            name={typeMeta.icon}
+                            size={18}
+                            color={typeMeta.color}
                             style={styles.icon}
                         />
-                        <Text style={styles.message}>{toast.message}</Text>
+                        <Text style={[styles.message, { color: colors.textPrimary }]} numberOfLines={2}>
+                            {toast.message}
+                        </Text>
                     </Animated.View>
                 </View>
-            )}
+            ) : null}
         </ToastContext.Provider>
     );
 };
@@ -93,25 +101,25 @@ const styles = StyleSheet.create({
         ...StyleSheet.absoluteFillObject,
         alignItems: 'center',
         justifyContent: 'flex-start',
-        paddingTop: SPACING.xl,
+        zIndex: 1000,
     },
     toast: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: COLORS.surface,
-        borderRadius: BORDER_RADIUS.round,
-        paddingHorizontal: SPACING.lg,
-        paddingVertical: SPACING.sm + 2,
+        borderWidth: 1,
+        borderRadius: BORDER_RADIUS.md,
+        paddingHorizontal: SPACING.md,
+        paddingVertical: SPACING.sm + 3,
         marginHorizontal: SPACING.lg,
-        ...SHADOWS.lg,
+        maxWidth: 420,
     },
     icon: {
         marginRight: SPACING.sm,
     },
     message: {
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
         fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
+        flexShrink: 1,
     },
 });
 

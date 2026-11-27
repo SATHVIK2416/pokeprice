@@ -1,10 +1,12 @@
 import React, { useRef } from 'react';
 import { View, Text, TextInput, StyleSheet, Pressable } from 'react-native';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../../utils/constants';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
 
 // Segmented one-digit-per-box code input with a single hidden TextInput.
-// Calls onComplete once all boxes are filled.
-const OtpInput = ({ value, onChangeText, length = 6, onComplete, error, autoFocus = true }) => {
+// Static 1px border width eliminates layout shift; mono + tabular-nums align digits crisply.
+const OtpInput = ({ value = '', onChangeText, length = 6, onComplete, error, autoFocus = true }) => {
+    const { colors } = useTheme();
     const inputRef = useRef(null);
     const chars = value.split('');
 
@@ -17,18 +19,42 @@ const OtpInput = ({ value, onChangeText, length = 6, onComplete, error, autoFocu
     return (
         <Pressable onPress={() => inputRef.current?.focus()} style={styles.wrap}>
             <View style={styles.row} pointerEvents="none">
-                {Array.from({ length }).map((_, i) => (
-                    <View
-                        key={i}
-                        style={[
-                            styles.box,
-                            value.length === i && styles.boxActive,
-                            error && styles.boxError,
-                        ]}
-                    >
-                        <Text style={styles.char}>{chars[i] || ''}</Text>
-                    </View>
-                ))}
+                {Array.from({ length }).map((_, i) => {
+                    const isActive = value.length === i;
+                    const hasChar = Boolean(chars[i]);
+                    const borderColor = error
+                        ? colors.error
+                        : isActive
+                        ? colors.primary
+                        : hasChar
+                        ? colors.borderStrong
+                        : colors.border;
+
+                    return (
+                        <View
+                            key={i}
+                            style={[
+                                styles.box,
+                                {
+                                    backgroundColor: isActive ? colors.surface : colors.surfaceAlt,
+                                    borderColor,
+                                },
+                            ]}
+                        >
+                            <Text style={[styles.char, { color: colors.textPrimary }]}>
+                                {chars[i] || ''}
+                            </Text>
+                            {isActive ? (
+                                <View
+                                    style={[
+                                        styles.activeBar,
+                                        { backgroundColor: error ? colors.error : colors.primary },
+                                    ]}
+                                />
+                            ) : null}
+                        </View>
+                    );
+                })}
             </View>
             <TextInput
                 ref={inputRef}
@@ -57,26 +83,24 @@ const styles = StyleSheet.create({
     },
     box: {
         flex: 1,
-        aspectRatio: 0.8,
+        aspectRatio: 0.82,
         borderRadius: BORDER_RADIUS.md,
-        backgroundColor: COLORS.surface,
         borderWidth: 1,
-        borderColor: COLORS.border,
         alignItems: 'center',
         justifyContent: 'center',
-        ...SHADOWS.sm,
+        position: 'relative',
     },
-    boxActive: {
-        borderColor: COLORS.primary,
-        borderWidth: 2,
-    },
-    boxError: {
-        borderColor: COLORS.error,
+    activeBar: {
+        position: 'absolute',
+        bottom: 6,
+        width: 16,
+        height: 2,
+        borderRadius: 1,
     },
     char: {
+        fontFamily: TYPOGRAPHY.fontFamily.monoBold,
         fontSize: TYPOGRAPHY.sizes.xxl,
-        fontWeight: '700',
-        color: COLORS.textPrimary,
+        ...TYPOGRAPHY.tabular,
     },
     hidden: {
         position: 'absolute',

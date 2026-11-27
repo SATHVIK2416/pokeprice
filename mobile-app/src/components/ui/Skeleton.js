@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Animated, StyleSheet, Dimensions } from 'react-native';
-import { SKELETON, BORDER_RADIUS, SPACING } from '../../utils/constants';
+import { View, Animated, StyleSheet } from 'react-native';
+import { BORDER_RADIUS, CARD_ASPECT_RATIO, SPACING } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
 
-// Pulsing placeholder block used while lists load
+// Pulsing placeholder block used while lists load (must never import Dimensions)
 const Skeleton = ({ width = '100%', height = 16, radius = BORDER_RADIUS.sm, style }) => {
+    const { colors } = useTheme();
     const opacity = useRef(new Animated.Value(1)).current;
 
     useEffect(() => {
@@ -11,12 +13,12 @@ const Skeleton = ({ width = '100%', height = 16, radius = BORDER_RADIUS.sm, styl
             Animated.sequence([
                 Animated.timing(opacity, {
                     toValue: 0.45,
-                    duration: 800,
+                    duration: 750,
                     useNativeDriver: true,
                 }),
                 Animated.timing(opacity, {
                     toValue: 1,
-                    duration: 800,
+                    duration: 750,
                     useNativeDriver: true,
                 }),
             ])
@@ -32,7 +34,7 @@ const Skeleton = ({ width = '100%', height = 16, radius = BORDER_RADIUS.sm, styl
                     width,
                     height,
                     borderRadius: radius,
-                    backgroundColor: SKELETON.base,
+                    backgroundColor: colors.skeletonBase,
                     opacity,
                 },
                 style,
@@ -41,16 +43,29 @@ const Skeleton = ({ width = '100%', height = 16, radius = BORDER_RADIUS.sm, styl
     );
 };
 
-// Placeholder row shaped like a HistoryItem: thumbnail + name lines + price
+// Placeholder row shaped like a 2.5:3.5 card scan entry: thumbnail + name lines + price
 const SkeletonCardRow = () => {
+    const { colors } = useTheme();
+    const thumbWidth = 56;
+    const thumbHeight = Math.round(thumbWidth / CARD_ASPECT_RATIO);
+
     return (
-        <View style={styles.row}>
-            <Skeleton width={60} height={84} radius={BORDER_RADIUS.md} />
+        <View
+            style={[
+                styles.row,
+                {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                },
+            ]}
+        >
+            <Skeleton width={thumbWidth} height={thumbHeight} radius={BORDER_RADIUS.sm} />
             <View style={styles.lines}>
-                <Skeleton width="75%" height={14} />
-                <Skeleton width="45%" height={12} />
-                <Skeleton width="30%" height={12} />
+                <Skeleton width="72%" height={14} radius={BORDER_RADIUS.xs} />
+                <Skeleton width="44%" height={12} radius={BORDER_RADIUS.xs} />
+                <Skeleton width="28%" height={11} radius={BORDER_RADIUS.xs} />
             </View>
+            <Skeleton width={52} height={16} radius={BORDER_RADIUS.xs} />
         </View>
     );
 };
@@ -67,17 +82,19 @@ const SkeletonList = ({ count = 4 }) => {
 
 const styles = StyleSheet.create({
     list: {
-        paddingHorizontal: SPACING.lg,
+        gap: SPACING.sm,
     },
     row: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: 'transparent',
-        paddingVertical: SPACING.md,
+        borderWidth: 1,
+        borderRadius: BORDER_RADIUS.md,
+        padding: SPACING.md,
     },
     lines: {
         flex: 1,
         marginLeft: SPACING.md,
+        marginRight: SPACING.sm,
         gap: SPACING.sm,
     },
 });

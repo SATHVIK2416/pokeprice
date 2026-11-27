@@ -6,13 +6,16 @@ import {
     StyleSheet,
     Animated,
     TouchableOpacity,
+    Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { COLORS, TYPOGRAPHY, SPACING, BORDER_RADIUS, SHADOWS } from '../utils/constants';
+import { TYPOGRAPHY, SPACING, BORDER_RADIUS, MOTION } from '../utils/constants';
+import { useTheme } from '../utils/theme';
+import { AppIcon } from './ui';
 
 const AnimatedInput = ({
     label,
     icon,
+    iconFamily,
     value,
     onChangeText,
     placeholder,
@@ -23,6 +26,7 @@ const AnimatedInput = ({
     maxLength,
     editable = true,
 }) => {
+    const { colors } = useTheme();
     const focusAnim = useRef(new Animated.Value(0)).current;
     const [isFocused, setIsFocused] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
@@ -32,7 +36,7 @@ const AnimatedInput = ({
         setIsFocused(true);
         Animated.timing(focusAnim, {
             toValue: 1,
-            duration: 200,
+            duration: MOTION.duration.fast,
             useNativeDriver: false,
         }).start();
     };
@@ -41,7 +45,7 @@ const AnimatedInput = ({
         setIsFocused(false);
         Animated.timing(focusAnim, {
             toValue: 0,
-            duration: 200,
+            duration: MOTION.duration.fast,
             useNativeDriver: false,
         }).start();
     };
@@ -49,47 +53,47 @@ const AnimatedInput = ({
     const borderColor = focusAnim.interpolate({
         inputRange: [0, 1],
         outputRange: [
-            error ? COLORS.error : COLORS.border,
-            error ? COLORS.error : COLORS.primary,
+            error ? colors.error : colors.border,
+            error ? colors.error : colors.primary,
         ],
     });
 
-    const borderWidth = focusAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [1, 2],
-    });
+    const iconColor = error
+        ? colors.error
+        : isFocused
+        ? colors.primaryText
+        : colors.textTertiary;
 
     return (
         <View style={styles.inputGroup}>
-            {label && <Text style={styles.label}>{label}</Text>}
+            {label ? (
+                <Text style={[styles.label, { color: colors.textPrimary }]}>{label}</Text>
+            ) : null}
             <Animated.View
                 style={[
                     styles.inputWrapper,
                     {
-                        borderColor: borderColor,
-                        borderWidth: borderWidth,
+                        backgroundColor: editable ? colors.surface : colors.surfaceAlt,
+                        borderColor: editable ? borderColor : colors.border,
                     },
-                    !editable && styles.inputWrapperDisabled,
                 ]}
             >
-                {icon && (
-                    <Ionicons
+                {icon ? (
+                    <AppIcon
                         name={icon}
-                        size={20}
-                        color={
-                            isFocused
-                                ? COLORS.primary
-                                : error
-                                ? COLORS.error
-                                : COLORS.textSecondary
-                        }
+                        family={iconFamily}
+                        size={18}
+                        color={iconColor}
                         style={styles.inputIcon}
                     />
-                )}
+                ) : null}
                 <TextInput
-                    style={[styles.input, !editable && styles.inputDisabled]}
+                    style={[
+                        styles.input,
+                        { color: editable ? colors.textPrimary : colors.textSecondary },
+                    ]}
                     placeholder={placeholder}
-                    placeholderTextColor={COLORS.textTertiary}
+                    placeholderTextColor={colors.textTertiary}
                     value={value}
                     onChangeText={onChangeText}
                     secureTextEntry={isPassword && !showPassword}
@@ -100,21 +104,25 @@ const AnimatedInput = ({
                     maxLength={maxLength}
                     editable={editable}
                 />
-                {isPassword && editable && (
+                {isPassword && editable ? (
                     <TouchableOpacity
                         onPress={() => setShowPassword(!showPassword)}
                         style={styles.eyeIcon}
+                        accessibilityRole="button"
+                        accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     >
-                        <Ionicons
-                            name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                            size={20}
-                            color={COLORS.textSecondary}
+                        <AppIcon
+                            name={showPassword ? 'eye-off' : 'eye'}
+                            size={18}
+                            color={colors.textSecondary}
                         />
                     </TouchableOpacity>
-                )}
+                ) : null}
             </Animated.View>
-            {error && <Text style={styles.fieldError}>{error}</Text>}
+            {error ? (
+                <Text style={[styles.fieldError, { color: colors.error }]}>{error}</Text>
+            ) : null}
         </View>
     );
 };
@@ -124,44 +132,39 @@ const styles = StyleSheet.create({
         marginBottom: SPACING.md,
     },
     label: {
+        fontFamily: TYPOGRAPHY.fontFamily.semibold,
         fontSize: TYPOGRAPHY.sizes.sm,
-        fontWeight: '600',
-        color: COLORS.textPrimary,
-        marginBottom: SPACING.xs,
+        marginBottom: SPACING.xs + 2,
     },
     inputWrapper: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: COLORS.surface,
+        borderWidth: 1,
         borderRadius: BORDER_RADIUS.md,
         paddingHorizontal: SPACING.md,
-        height: 56,
-        ...SHADOWS.sm,
-    },
-    inputWrapperDisabled: {
-        backgroundColor: COLORS.surfaceAlt,
-        borderColor: COLORS.surfaceAlt,
+        height: 48,
     },
     inputIcon: {
-        marginRight: SPACING.sm,
+        marginRight: SPACING.sm + 2,
     },
     input: {
         flex: 1,
+        fontFamily: TYPOGRAPHY.fontFamily.medium,
         fontSize: TYPOGRAPHY.sizes.md,
-        color: COLORS.textPrimary,
         height: '100%',
-    },
-    inputDisabled: {
-        color: COLORS.textSecondary,
+        ...Platform.select({
+            web: { outlineStyle: 'none' },
+            default: {},
+        }),
     },
     eyeIcon: {
         marginLeft: SPACING.sm,
     },
     fieldError: {
+        fontFamily: TYPOGRAPHY.fontFamily.medium,
         fontSize: TYPOGRAPHY.sizes.xs,
-        color: COLORS.error,
         marginTop: SPACING.xs,
-        marginLeft: SPACING.xs,
+        marginLeft: 2,
     },
 });
 
