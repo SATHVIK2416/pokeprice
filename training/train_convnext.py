@@ -734,7 +734,12 @@ def main():
     start_epoch = 0
     if args.resume:
         logger.info("Resuming from checkpoint: %s", args.resume)
-        ckpt = torch.load(args.resume, map_location=device)
+        try:
+            ckpt = torch.load(args.resume, map_location=device, weights_only=True)
+        except Exception as exc:
+            raise RuntimeError("Resume checkpoint could not be loaded safely") from exc
+        if not isinstance(ckpt, dict):
+            raise ValueError("Resume checkpoint must be a dictionary")
         model.load_state_dict(ckpt["model_state_dict"])
         optimizer.load_state_dict(ckpt["optimizer_state_dict"])
         scaler.load_state_dict(ckpt["scaler_state_dict"])

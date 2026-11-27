@@ -22,13 +22,18 @@ Requirements:
 
 import argparse
 import asyncio
+import ipaddress
 import json
 import logging
 import os
+import re
+import socket
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 import aiofiles
 import aiohttp
@@ -47,6 +52,84 @@ MAX_CONCURRENT_DOWNLOADS = 8
 REQUEST_TIMEOUT = 30  # seconds
 RETRY_COUNT = 3
 RETRY_DELAY = 1.0  # seconds
+MAX_JSON_BYTES = 8 * 1024 * 1024
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+ALLOWED_IMAGE_HOSTS = frozenset({"assets.tcgdex.net"})
+
+
+@lru_cache(maxsize=64)
+def _host_is_safe(host: str) -> bool:
+    try:
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    for address in addresses:
+        try:
+            ip = ipaddress.ip_address(address[4][0])
+        except ValueError:
+            return False
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            return False
+    return bool(addresses)
+
+
+def _is_allowed_image_url(url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    try:
+        if parsed.username or parsed.password or parsed.port not in (None, 443):
+            return False
+    except ValueError:
+        return False
+    host = parsed.hostname.lower().rstrip(".")
+    return host in ALLOWED_IMAGE_HOSTS and _host_is_safe(host)
+
+
+def _safe_component(value: object, max_length: int = 96) -> str:
+    text = re.sub(r"[^A-Za-z0-9_-]+", "_", str(value or ""))
+    text = text.strip("._-")[:max_length]
+    if not text or set(text) <= {".", "_", "-"}:
+        return ""
+    return text
+
+
+def _inside(root: Path, candidate: Path) -> bool:
+    try:
+        return os.path.commonpath([str(root.resolve()), str(candidate.resolve())]) == str(
+            root.resolve()
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _read_capped_response(response, max_bytes: int) -> bytes:
+    content_length = response.headers.get("Content-Length")
+    if content_length:
+        try:
+            length = int(content_length)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("invalid content length") from exc
+        if length > max_bytes:
+            raise ValueError("response too large")
+    body = bytearray()
+    for chunk in response.iter_content(chunk_size=64 * 1024):
+        if not chunk:
+            continue
+        body.extend(chunk)
+        if len(body) > max_bytes:
+            raise ValueError("response too large")
+    return bytes(body)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -61,18 +144,34 @@ logger = logging.getLogger(__name__)
 # ──────────────────────────────────────────────────────────────────────
 
 def fetch_json(url: str, timeout: int = REQUEST_TIMEOUT) -> dict | list:
-    """Fetch JSON from a URL with retries (synchronous)."""
+    """Fetch JSON from a fixed TCGdex URL with retries and a response cap."""
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname != "api.tcgdex.net":
+        raise ValueError("Unexpected metadata host")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Unexpected metadata URL") from exc
+    if parsed.username or parsed.password or port not in (None, 443):
+        raise ValueError("Unexpected metadata URL")
     for attempt in range(1, RETRY_COUNT + 1):
         try:
-            resp = requests.get(url, timeout=timeout)
-            resp.raise_for_status()
-            return resp.json()
-        except requests.RequestException as exc:
+            with requests.get(
+                url,
+                timeout=timeout,
+                allow_redirects=False,
+                stream=True,
+            ) as resp:
+                if 300 <= resp.status_code < 400:
+                    raise requests.RequestException("redirect response rejected")
+                resp.raise_for_status()
+                return json.loads(_read_capped_response(resp, MAX_JSON_BYTES))
+        except (requests.RequestException, ValueError, TypeError) as exc:
             if attempt == RETRY_COUNT:
                 raise
-            logger.warning("Retry %d/%d for %s: %s", attempt, RETRY_COUNT, url, exc)
+            logger.warning("Retry %d/%d for metadata: %s", attempt, RETRY_COUNT, type(exc).__name__)
             time.sleep(RETRY_DELAY * attempt)
-    raise RuntimeError(f"Unreachable: {url}")
+    raise RuntimeError("Unreachable metadata endpoint")
 
 
 def discover_sets(max_sets: Optional[int] = None, set_filter: Optional[list[str]] = None) -> list[dict]:
@@ -95,10 +194,13 @@ def discover_sets(max_sets: Optional[int] = None, set_filter: Optional[list[str]
 
 def discover_cards_for_set(set_id: str) -> list[dict]:
     """Return all card metadata for a given set."""
+    if not isinstance(set_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", set_id):
+        return []
     logger.debug("Fetching card list for set %s ...", set_id)
     set_data = fetch_json(f"{TCGDEX_API_BASE}/sets/{set_id}")
     if isinstance(set_data, dict):
-        return set_data.get("cards", [])
+        cards = set_data.get("cards", [])
+        return cards if isinstance(cards, list) else []
     return []
 
 
@@ -122,53 +224,94 @@ async def download_card_image(
 
     Returns True on success, False on failure.
     """
-    card_id = card.get("id", "unknown")
-    image_url = card.get("image_high") or card.get("image")
+    card_id = card.get("id", "unknown") if isinstance(card, dict) else "unknown"
+    image_url = (
+        card.get("image_high") or card.get("image")
+        if isinstance(card, dict)
+        else None
+    )
 
-    if not image_url:
+    if not image_url or not isinstance(image_url, str):
         logger.warning("No image URL for card %s — skipping", card_id)
         return False
 
-    # Build safe filename
-    card_number = str(card.get("localId", card_id)).replace("/", "-")
-    card_name = (
-        card.get("name", "Unknown")
-        .replace("/", "-")
-        .replace(":", "")
-        .replace("?", "")
-        .replace('"', "'")
+    card_number = _safe_component(
+        card.get("localId", card_id) if isinstance(card, dict) else card_id, 32
     )
+    card_name = _safe_component(card.get("name", "Unknown") if isinstance(card, dict) else "Unknown", 96)
+    if not card_number or not card_name:
+        logger.warning("Unsafe card filename for %s — skipping", card_id)
+        return False
     safe_name = f"{card_number}_{card_name}"
     filename = f"{safe_name}.png"
     filepath = set_dir / filename
+    if not _inside(set_dir, filepath) or filepath.is_symlink():
+        logger.warning("Unsafe output path for card %s — skipping", card_id)
+        return False
 
-    # Normalise URL (some TCGdex URLs use // instead of https://)
     if image_url.startswith("//"):
         image_url = f"https:{image_url}"
-
-    # If the URL is a TCGdex assets URL lacking quality/extension, append /high.png
-    if "assets.tcgdex.net" in image_url and not (image_url.endswith(".png") or image_url.endswith(".webp") or image_url.endswith(".jpg")):
+    if "assets.tcgdex.net" in image_url and not image_url.lower().endswith(
+        (".png", ".webp", ".jpg", ".jpeg")
+    ):
         image_url = f"{image_url.rstrip('/')}/high.png"
+
+    if not _is_allowed_image_url(image_url):
+        logger.warning("Rejected non-TCGdex image URL for %s", card_id)
+        return False
 
     async with semaphore:
         for attempt in range(1, RETRY_COUNT + 1):
             try:
-                async with session.get(image_url, timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)) as resp:
+                async with session.get(
+                    image_url,
+                    timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+                    allow_redirects=False,
+                ) as resp:
                     if resp.status == 404:
                         logger.debug("Image not found (404) for %s — skipping", card_name)
                         return False
+                    if 300 <= resp.status < 400:
+                        logger.warning("Rejected image redirect for %s", card_id)
+                        return False
                     resp.raise_for_status()
-                    data = await resp.read()
+                    content_length = resp.headers.get("Content-Length")
+                    if content_length:
+                        try:
+                            declared_length = int(content_length)
+                        except (TypeError, ValueError):
+                            logger.warning("Invalid image length for %s — skipping", card_id)
+                            return False
+                        if declared_length > MAX_IMAGE_BYTES:
+                            logger.warning("Image too large for %s — skipping", card_id)
+                            return False
+                    data = bytearray()
+                    async for chunk in resp.content.iter_chunked(64 * 1024):
+                        if not chunk:
+                            continue
+                        data.extend(chunk)
+                        if len(data) > MAX_IMAGE_BYTES:
+                            logger.warning("Image too large for %s — skipping", card_id)
+                            return False
 
-                async with aiofiles.open(filepath, "wb") as f:
-                    await f.write(data)
+                try:
+                    async with aiofiles.open(filepath, "xb") as f:
+                        await f.write(bytes(data))
+                except FileExistsError:
+                    logger.debug("Image already exists for %s", card_id)
+                    return True
 
                 logger.debug("Downloaded %s (%d bytes)", filename, len(data))
                 return True
 
-            except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
                 if attempt == RETRY_COUNT:
-                    logger.error("Failed to download %s after %d attempts: %s", card_name, RETRY_COUNT, exc)
+                    logger.error(
+                        "Failed to download %s after %d attempts: %s",
+                        card_name,
+                        RETRY_COUNT,
+                        type(exc).__name__,
+                    )
                     return False
                 logger.debug("Retry %d/%d for %s ...", attempt, RETRY_COUNT, card_name)
                 await asyncio.sleep(RETRY_DELAY * attempt)
@@ -184,9 +327,20 @@ async def download_set_images(
     limit_cards: Optional[int] = None,
 ) -> tuple[int, int]:
     """Download all card images for one set. Returns (success, total)."""
-    set_id = set_info.get("id", "unknown")
-    set_name = set_info.get("name", set_id).replace("/", "-").replace(":", "")
-    set_dir = DATA_DIR / f"{set_id}_{set_name}"
+    set_id = set_info.get("id", "unknown") if isinstance(set_info, dict) else "unknown"
+    set_name_value = (
+        set_info.get("name", set_id) if isinstance(set_info, dict) else set_id
+    )
+    safe_set_id = _safe_component(set_id, 32)
+    safe_set_name = _safe_component(set_name_value, 64)
+    if not safe_set_id or not safe_set_name:
+        logger.warning("Skipping unsafe set metadata: %s", set_id)
+        return 0, 0
+    set_name = safe_set_name
+    set_dir = DATA_DIR / f"{safe_set_id}_{safe_set_name}"
+    if not _inside(DATA_DIR, set_dir):
+        logger.warning("Skipping set path outside data directory: %s", set_id)
+        return 0, 0
     set_dir.mkdir(parents=True, exist_ok=True)
 
     if limit_cards:
@@ -284,7 +438,7 @@ async def main():
         try:
             cards = discover_cards_for_set(set_id)
         except Exception as exc:
-            logger.error("Failed to discover cards for set %s: %s", set_id, exc)
+            logger.error("Failed to discover cards for set %s: %s", set_id, type(exc).__name__)
             continue
 
         set_card_map[set_id] = (s, cards)
@@ -297,7 +451,7 @@ async def main():
 
     # ── Download images (async) ──────────────────────────────────
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    semaphore = asyncio.Semaphore(args.concurrency)
+    semaphore = asyncio.Semaphore(max(1, min(args.concurrency, MAX_CONCURRENT_DOWNLOADS)))
 
     async with aiohttp.ClientSession() as session:
         total_success = 0
