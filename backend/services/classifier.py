@@ -11,7 +11,11 @@ Model format: torch.save checkpoint containing:
     - image_size (int)
 """
 
+import hashlib
 import logging
+import os
+import re
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Union
@@ -77,6 +81,11 @@ class CardClassifier:
     # Default normalization (ImageNet stats, same as training)
     MEAN = (0.485, 0.456, 0.406)
     STD = (0.229, 0.224, 0.225)
+    ALLOWED_MODEL_NAMES = frozenset(
+        {"convnextv2_atto", "convnextv2_tiny", "convnextv2_base", "convnextv2_large"}
+    )
+    MAX_CLASSES = 20000
+    MAX_INPUT_PIXELS = 25_000_000
 
     def __init__(
         self,
@@ -107,6 +116,21 @@ class CardClassifier:
         if not self.model_path.exists():
             raise FileNotFoundError(f"Model file not found: {self.model_path}")
 
+        # Restrict checkpoint to owner-only perms where possible (defense in depth).
+        try:
+            if os.name != "nt":
+                mode = self.model_path.stat().st_mode & 0o777
+                if mode & 0o077:
+                    logger.warning(
+                        "Model checkpoint %s has group/other permissions %o; "
+                        "consider chmod 600.",
+                        self.model_path, mode,
+                    )
+        except OSError:
+            pass
+
+        self._verify_checkpoint_signature()
+
         logger.info("Loading model from %s on %s …", self.model_path, self.device)
 
         # Lazy import timm — only needed when model is actually loaded
@@ -117,17 +141,37 @@ class CardClassifier:
                 "timm is required for model inference. Install with: pip install timm"
             )
 
-        checkpoint = torch.load(
-            self.model_path, map_location=self.device, weights_only=False
-        )
+        checkpoint = self._safe_torch_load(self.model_path)
 
-        # Extract metadata
-        self.classes = checkpoint.get("classes", [])
-        self.image_size = checkpoint.get("image_size", 384)
-        self.model_name = checkpoint.get("model_name", "convnextv2_tiny")
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Checkpoint must be a dictionary")
 
-        if not self.classes:
-            raise ValueError("Checkpoint does not contain 'classes' list")
+        classes = checkpoint.get("classes")
+        image_size = checkpoint.get("image_size", 384)
+        model_name = checkpoint.get("model_name", "convnextv2_tiny")
+        state_dict = checkpoint.get("model_state_dict")
+
+        if (
+            not isinstance(classes, list)
+            or not 1 <= len(classes) <= self.MAX_CLASSES
+            or not all(
+                isinstance(value, str)
+                and 0 < len(value) <= 255
+                and not any(ord(char) < 32 or ord(char) == 127 for char in value)
+                for value in classes
+            )
+        ):
+            raise ValueError("Checkpoint contains an invalid class list")
+        if isinstance(image_size, bool) or not isinstance(image_size, int) or not 32 <= image_size <= 2048:
+            raise ValueError("Checkpoint contains an invalid image size")
+        if not isinstance(model_name, str) or model_name not in self.ALLOWED_MODEL_NAMES:
+            raise ValueError("Checkpoint contains an unsupported model name")
+        if not isinstance(state_dict, dict) or not state_dict:
+            raise ValueError("Checkpoint does not contain model weights")
+
+        self.classes = list(classes)
+        self.image_size = image_size
+        self.model_name = model_name
 
         num_classes = len(self.classes)
         logger.info(
@@ -143,7 +187,7 @@ class CardClassifier:
             pretrained=False,
             num_classes=num_classes,
         )
-        self.model.load_state_dict(checkpoint["model_state_dict"])
+        self.model.load_state_dict(state_dict)
         self.model.to(self.device)
         self.model.eval()
 
@@ -161,6 +205,55 @@ class CardClassifier:
         )
 
         logger.info("Model loaded. %d classes, ready for inference.", num_classes)
+
+    def _verify_checkpoint_signature(self) -> None:
+        """Verify the trusted SHA-256 digest for the checkpoint."""
+        from config import get_settings
+
+        settings = get_settings()
+        expected = settings.MODEL_SHA256.strip()
+        production = settings.is_production()
+
+        sidecar = self.model_path.with_suffix(self.model_path.suffix + ".sha256")
+        if not expected:
+            if sidecar.exists():
+                try:
+                    parts = sidecar.read_text(encoding="utf-8").split()
+                except OSError as exc:
+                    raise ValueError("Checkpoint checksum could not be read") from exc
+                if not parts:
+                    raise ValueError("Checkpoint checksum is empty")
+                expected = parts[0]
+            elif production:
+                raise ValueError("A trusted production checkpoint checksum is required")
+            else:
+                logger.warning(
+                    "No trusted checksum configured for %s", self.model_path
+                )
+                return
+
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+            raise ValueError("Checkpoint checksum is not a SHA-256 digest")
+
+        digest = hashlib.sha256()
+        with self.model_path.open("rb") as checkpoint_file:
+            for chunk in iter(lambda: checkpoint_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if not secrets.compare_digest(digest.hexdigest(), expected.lower()):
+            raise ValueError("Checkpoint checksum mismatch")
+        logger.info("Checkpoint SHA256 verified.")
+
+    @staticmethod
+    def _safe_torch_load(path: Path) -> dict:
+        """Load a checkpoint with the restricted unpickler."""
+        try:
+            checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+        except Exception as exc:
+            logger.error("Safe checkpoint load failed: %s", type(exc).__name__)
+            raise RuntimeError("Checkpoint could not be loaded safely") from exc
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Checkpoint must be a dictionary")
+        return checkpoint
 
     @torch.no_grad()
     def classify(
@@ -180,6 +273,8 @@ class CardClassifier:
         """
         if self.model is None or self.transform is None:
             raise RuntimeError("Model is not loaded.")
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 100:
+            raise ValueError("top_k must be between 1 and 100")
 
         # Convert numpy array to PIL if needed
         if isinstance(image, np.ndarray):
@@ -189,6 +284,8 @@ class CardClassifier:
 
         if not isinstance(image, Image.Image):
             raise TypeError(f"Expected PIL Image or numpy array, got {type(image)}")
+        if image.width <= 0 or image.height <= 0 or image.width * image.height > self.MAX_INPUT_PIXELS:
+            raise ValueError("Image dimensions exceed the safety limit")
 
         # Preprocess
         tensor = self.transform(image).unsqueeze(0).to(self.device)

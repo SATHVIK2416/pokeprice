@@ -28,8 +28,11 @@ class PredictionItem(BaseModel):
     """A single class prediction."""
     rank: int
     class_name: str
-    confidence: float
-    ocr_boost: Optional[float] = Field(default=None, description="Confidence boost from OCR cross-referencing")
+    confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
+    ocr_boost: Optional[float] = Field(
+        default=None, ge=0, le=1, allow_inf_nan=False,
+        description="Confidence boost from OCR cross-referencing",
+    )
 
 
 class OCRInfo(BaseModel):
@@ -40,14 +43,16 @@ class OCRInfo(BaseModel):
 
 class PriceInfo(BaseModel):
     """Card pricing information."""
-    market_usd: Optional[float] = None
-    currency: str = "USD"
+    market_usd: Optional[float] = Field(
+        default=None, ge=0, le=1_000_000_000, allow_inf_nan=False
+    )
+    currency: str = Field(default="USD", max_length=10)
 
 
 class CardInfo(BaseModel):
     """Resolved card identity."""
     name: Optional[str] = None
-    confidence: float = 0.0
+    confidence: float = Field(default=0.0, ge=0, le=1, allow_inf_nan=False)
     set_name: Optional[str] = None
     card_number: Optional[str] = None
 
@@ -68,17 +73,18 @@ class ScanResponse(BaseModel):
     predictions: list[PredictionItem] = Field(default_factory=list)
     ocr: OCRInfo = Field(default_factory=OCRInfo)
     price: PriceInfo = Field(default_factory=PriceInfo)
-    total_time_ms: float = 0.0
-    localization_confidence: float = 0.0
-    error: Optional[str] = None
+    total_time_ms: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    localization_confidence: float = Field(default=0.0, ge=0, le=1, allow_inf_nan=False)
+    error: Optional[str] = Field(default=None, max_length=2000)
 
 
 class HealthResponse(BaseModel):
-    """Health check response."""
+    """Public liveness response with non-sensitive placeholder readiness fields."""
+
     status: str = "ok"
     model_loaded: bool = False
     model_classes: int = 0
-    device: str = "cpu"
+    device: str = "unknown"
     ocr_available: bool = False
 
 

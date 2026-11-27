@@ -11,6 +11,7 @@ This is the "tiebreaker" step in the classification pipeline:
 
 import logging
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Optional, Pattern
 
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 # Lazy import — EasyOCR is heavy (~200 MB model download on first use)
 _easyocr_reader = None
+_easyocr_lock = threading.Lock()
 
 # Character allowlist for OCR — restricts recognition to alphanumeric
 # characters and basic punctuation found on trading cards. This reduces
@@ -34,28 +36,43 @@ OCR_ALLOWLIST: str = (
 
 
 def _get_reader(use_gpu: bool = True):
-    """Lazy-load the EasyOCR reader (singleton)."""
+    """Lazy-load the EasyOCR reader (thread-safe singleton)."""
     global _easyocr_reader
-    if _easyocr_reader is None:
+    if _easyocr_reader is not None:
+        return _easyocr_reader
+    with _easyocr_lock:
+        if _easyocr_reader is not None:
+            return _easyocr_reader
         try:
             import torch  # only needed for GPU detection
             gpu_available = torch.cuda.is_available()
         except ImportError:
             gpu_available = False
 
-        actual_gpu = use_gpu and gpu_available
+        # Explicit gpu=False on CPU-only hosts avoids CUDA init attempts.
+        actual_gpu = bool(use_gpu and gpu_available)
+        from config import get_settings
+
+        settings = get_settings()
+        if settings.is_production() and (
+            settings.OCR_ALLOW_RUNTIME_DOWNLOADS or not settings.OCR_MODEL_DIR
+        ):
+            raise RuntimeError("Production OCR model configuration is unsafe")
+        reader_options: dict[str, Any] = {
+            "gpu": actual_gpu,
+            "verbose": False,
+            "download_enabled": not settings.is_production() and settings.OCR_ALLOW_RUNTIME_DOWNLOADS,
+        }
+        if settings.OCR_MODEL_DIR:
+            reader_options["model_storage_directory"] = settings.OCR_MODEL_DIR
         try:
             import easyocr
-            _easyocr_reader = easyocr.Reader(
-                ["en"],
-                gpu=actual_gpu,
-                verbose=False,
-            )
+            _easyocr_reader = easyocr.Reader(["en"], **reader_options)
             logger.info(
                 "EasyOCR reader initialised (English, gpu=%s).", actual_gpu
             )
         except Exception as exc:
-            logger.error("Failed to initialise EasyOCR: %s", exc)
+            logger.error("Failed to initialise EasyOCR: %s", type(exc).__name__)
             raise
     return _easyocr_reader
 
@@ -140,8 +157,8 @@ class OCRVerifier:
 
         try:
             reader = self.reader
-        except Exception as exc:
-            return OCRResult(success=False, error=f"EasyOCR init failed: {exc}")
+        except Exception:
+            return OCRResult(success=False, error="EasyOCR initialization failed")
 
         # ── Run OCR on both regions ────────────────────────────────
         try:
@@ -159,7 +176,7 @@ class OCRVerifier:
             bottom_results = []
 
         raw_lines = [str(t) for t in top_results + bottom_results]
-        logger.debug("OCR raw lines: %s", raw_lines)
+        logger.debug("OCR produced %d text lines", len(raw_lines))
 
         # ── Parse card name from top region ────────────────────────
         card_name = None

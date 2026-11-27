@@ -120,12 +120,18 @@ class ScanPipeline:
         # Step 2: Classifier
         self.classifier = CardClassifier(
             model_path=model_path,
-            device="cuda" if use_gpu else "cpu",
+            device=None if use_gpu else "cpu",
             half_precision=use_gpu,
         )
 
         # Step 3: OCR
-        self.ocr = OCRVerifier(use_gpu=use_gpu)
+        try:
+            from config import get_settings
+
+            ocr_use_gpu = get_settings().OCR_GPU
+        except Exception:
+            ocr_use_gpu = use_gpu
+        self.ocr = OCRVerifier(use_gpu=ocr_use_gpu)
 
         # Step 4: Price
         self.price_service = PriceService()
@@ -136,6 +142,9 @@ class ScanPipeline:
         self,
         image: np.ndarray,
         db: Optional[Session] = None,
+        include_ocr: bool = True,
+        top_k: Optional[int] = None,
+        include_price: bool = True,
     ) -> ScanResult:
         """
         Run the full scan pipeline on an input image.
@@ -143,12 +152,21 @@ class ScanPipeline:
         Args:
             image: Raw photo as numpy array (BGR or RGB).
             db: SQLAlchemy session for price caching (optional).
+            include_ocr: Whether to run OCR verification (honors OCR_ENABLED).
+            top_k: Number of top predictions to return (defaults to pipeline top_k).
+            include_price: Whether to perform the external price lookup.
 
         Returns:
             ScanResult with all pipeline outputs.
         """
         t_start = time.perf_counter()
         result = ScanResult()
+        effective_top_k = top_k or self.top_k
+        try:
+            from config import get_settings
+            ocr_enabled = get_settings().OCR_ENABLED and include_ocr
+        except Exception:
+            ocr_enabled = include_ocr
 
         # ──────────────────────────────────────────────────────────
         # Step 1: Card Localization & Warp
@@ -159,9 +177,9 @@ class ScanPipeline:
         result.localizer_confidence = loc.confidence
 
         if not loc.success or loc.warped_card is None:
-            result.error = f"Card localization failed: {loc.error}"
+            result.error = "Card localization failed. Please retake the photo."
             result.total_time_ms = (time.perf_counter() - t_start) * 1000
-            logger.warning(result.error)
+            logger.warning("Card localization failed: %s", loc.error)
             return result
 
         warped = loc.warped_card
@@ -171,28 +189,31 @@ class ScanPipeline:
         # ──────────────────────────────────────────────────────────
         logger.debug("Step 2: Classifying card …")
         try:
-            cls_result: ClassificationResult = self.classifier.classify(warped, top_k=self.top_k)
-            result.top_predictions = cls_result.to_dict(k=self.top_k)
+            cls_result: ClassificationResult = self.classifier.classify(warped, top_k=effective_top_k)
+            result.top_predictions = cls_result.to_dict(k=effective_top_k)
         except Exception as exc:
-            result.error = f"Classification failed: {exc}"
+            logger.error("Classification failed: %s", type(exc).__name__)
+            result.error = "Classification failed. Please try again."
             result.total_time_ms = (time.perf_counter() - t_start) * 1000
-            logger.error(result.error)
             return result
 
         # ──────────────────────────────────────────────────────────
-        # Step 3: OCR Verification
+        # Step 3: OCR Verification (skippable via include_ocr)
         # ──────────────────────────────────────────────────────────
         logger.debug("Step 3: Running OCR verification …")
-        ocr_result: OCRResult = self.ocr.extract(warped)
-        result.ocr_success = ocr_result.success
-        result.ocr_card_name = ocr_result.card_name
-        result.ocr_card_number = ocr_result.card_number
+        if ocr_enabled:
+            ocr_result: OCRResult = self.ocr.extract(warped)
+            result.ocr_success = ocr_result.success
+            result.ocr_card_name = ocr_result.card_name
+            result.ocr_card_number = ocr_result.card_number
 
-        # Cross-reference OCR with model predictions
-        if ocr_result.success:
-            result.resolved_predictions = self.ocr.cross_reference(
-                result.top_predictions, ocr_result
-            )
+            # Cross-reference OCR with model predictions
+            if ocr_result.success:
+                result.resolved_predictions = self.ocr.cross_reference(
+                    result.top_predictions, ocr_result
+                )
+            else:
+                result.resolved_predictions = result.top_predictions
         else:
             result.resolved_predictions = result.top_predictions
 
@@ -212,16 +233,17 @@ class ScanPipeline:
         # ──────────────────────────────────────────────────────────
         # Step 5: Price Lookup
         # ──────────────────────────────────────────────────────────
-        logger.debug("Step 5: Looking up price for %s …", result.final_card_name)
-        clean_name = self._extract_clean_name(result.final_card_name)
-        try:
-            price_info: PriceInfo = self.price_service.get_price(clean_name, db=db)
-            result.price_usd = price_info.market_price
-            result.price_currency = price_info.currency
-            result.price_source = price_info.source
-        except Exception as exc:
-            logger.warning("Price lookup failed (non-fatal): %s", exc)
-            result.price_usd = None
+        if include_price:
+            logger.debug("Step 5: Looking up price for %s …", result.final_card_name)
+            clean_name = self._extract_clean_name(result.final_card_name or "")
+            try:
+                price_info: PriceInfo = self.price_service.get_price(clean_name, db=db)
+                result.price_usd = price_info.market_price
+                result.price_currency = price_info.currency
+                result.price_source = price_info.source
+            except Exception as exc:
+                logger.warning("Price lookup failed (non-fatal): %s", type(exc).__name__)
+                result.price_usd = None
 
         result.total_time_ms = (time.perf_counter() - t_start) * 1000
         logger.info(

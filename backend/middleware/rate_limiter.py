@@ -1,11 +1,11 @@
-"""In-memory rate limiter dependencies for scan and auth endpoints.
+"""Rate limiter dependencies for scan and auth endpoints.
 
-Uses a sliding-window counter per client IP. Suitable for single-process
-deployments. For multi-worker / horizontal-scale deployments, swap this
-for a Redis-backed limiter (e.g. slowapi with RedisStorage).
+In-memory sliding-window per IP. Suitable for single-process deployments.
+For multi-worker / horizontal-scale, set REDIS_URL and swap to a
+Redis-backed limiter (e.g. slowapi with RedisStorage) — see README note.
 """
 
-import os
+import ipaddress
 import threading
 import time
 from collections import defaultdict, deque
@@ -14,15 +14,6 @@ from typing import Optional
 from fastapi import HTTPException, Request, status
 
 from config import get_settings
-
-# Reverse-proxy IPs allowed to set X-Forwarded-For (e.g. "127.0.0.1,10.0.0.5").
-# Set via the TRUSTED_PROXIES env var when deploying behind a proxy;
-# otherwise the header is client-spoofable and is ignored.
-TRUSTED_PROXIES = {
-    ip.strip()
-    for ip in os.environ.get("TRUSTED_PROXIES", "").split(",")
-    if ip.strip()
-}
 
 
 class _SlidingWindowLimiter:
@@ -74,20 +65,53 @@ class _SlidingWindowLimiter:
 
 # ── Pre-configured limiters ────────────────────────────────────────────
 
-_scan_limit = get_settings().SCAN_RATE_LIMIT_PER_MINUTE
-_scan_limiter = _SlidingWindowLimiter(max_requests=_scan_limit or 10**9, window_seconds=60)
+_scan_limiter = _SlidingWindowLimiter(max_requests=30, window_seconds=60)
+_auth_limiter = _SlidingWindowLimiter(max_requests=60, window_seconds=60)
+_health_limiter = _SlidingWindowLimiter(max_requests=120, window_seconds=60)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────
 
+def _trusted_proxies() -> set[str]:
+    try:
+        return get_settings().trusted_proxy_set()
+    except Exception:
+        return set()
+
+
+def _normalize_ip(value: str) -> Optional[str]:
+    candidate = value.strip()
+    if candidate.startswith("[") and "]" in candidate:
+        candidate = candidate[1 : candidate.index("]")]
+    elif candidate.count(":") == 1 and "." in candidate:
+        candidate = candidate.rsplit(":", 1)[0]
+    try:
+        return ipaddress.ip_address(candidate).compressed
+    except ValueError:
+        return None
+
+
 def _client_ip(request: Request) -> str:
-    """Extract client IP, verifying X-Forwarded-For only against trusted proxies."""
-    proxy = request.headers.get("X-Forwarded-For")
-    if proxy and request.client and request.client.host in TRUSTED_PROXIES:
-        return proxy.split(",")[0].strip()
-    if request.client:
-        return request.client.host
-    return "unknown"
+    """Extract the untrusted client address from the right side of a proxy chain."""
+    peer = request.client.host if request.client else None
+    peer_ip = _normalize_ip(peer) if peer else None
+    trusted = {
+        normalized
+        for value in _trusted_proxies()
+        for normalized in [_normalize_ip(value)]
+        if normalized is not None
+    }
+    if not peer or peer_ip not in trusted:
+        return peer_ip or "unknown"
+
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    chain = [_normalize_ip(value) for value in forwarded.split(",")[:32]]
+    chain = [value for value in chain if value is not None]
+    chain.append(peer_ip)
+    for candidate in reversed(chain):
+        if candidate not in trusted:
+            return candidate
+    return peer_ip
 
 
 def _rate_limit(
@@ -101,15 +125,32 @@ def _rate_limit(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many {label} attempts. Please try again later.",
+            headers={"Retry-After": "60"},
         )
 
 
 # ── FastAPI dependencies (callable, so they work with Depends) ─────────
 
-async def rate_limit_scan(request: Request) -> None:
+def rate_limit_scan(request: Request) -> None:
     """Rate limiter dependency for the /scan endpoint."""
-    limit = get_settings().SCAN_RATE_LIMIT_PER_MINUTE
-    if limit == 0:  # unlimited (dev only)
-        return
+    settings = get_settings()
+    limit = settings.SCAN_RATE_LIMIT_PER_MINUTE
+    if limit == 0:
+        if settings.APP_ENV.lower() in ("production", "prod"):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Rate limiting misconfigured",
+            )
+        return  # unlimited (dev only)
     _rate_limit(request, _scan_limiter, "scan", max_requests=limit)
+
+
+def rate_limit_auth(request: Request) -> None:
+    """Rate limiter for auth-probing endpoints (/auth/me, /scan/model-info)."""
+    _rate_limit(request, _auth_limiter, "auth", max_requests=60)
+
+
+def rate_limit_health(request: Request) -> None:
+    """Light limiter for health endpoints to prevent fingerprint scraping."""
+    _rate_limit(request, _health_limiter, "health", max_requests=120)
 

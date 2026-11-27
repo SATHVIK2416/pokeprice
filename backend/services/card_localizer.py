@@ -49,6 +49,7 @@ class CardLocalizer:
     # Output dimensions for the flattened card (aspect ratio 5:7)
     DEFAULT_OUTPUT_WIDTH: int = 500
     DEFAULT_OUTPUT_HEIGHT: int = 700
+    MAX_INPUT_PIXELS: int = 25_000_000
 
     # Canny thresholds
     CANNY_LOW: int = 50
@@ -81,6 +82,8 @@ class CardLocalizer:
         img_h, img_w = image.shape[:2]
         if img_h == 0 or img_w == 0:
             return LocalizationResult(success=False, error="Empty image")
+        if img_h * img_w > self.MAX_INPUT_PIXELS:
+            return LocalizationResult(success=False, error="Image is too large")
 
         min_area = img_w * img_h * self.MIN_AREA_FRACTION
 

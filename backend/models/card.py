@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -97,6 +98,10 @@ class Price(Base):
     # Relationships
     card = relationship("Card", back_populates="prices")
 
+    __table_args__ = (
+        Index("ix_prices_card_id_last_updated", "card_id", "last_updated"),
+    )
+
     def __repr__(self) -> str:
         return f"<Price card_id={self.card_id} market=${self.market_price} @ {self.last_updated}>"
 
@@ -113,11 +118,11 @@ class ScanLog(Base):
     __tablename__ = "scan_logs"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
 
     # Pipeline results
     success = Column(Integer, default=0)  # 1 = success, 0 = failure
-    final_card_name = Column(String(255), nullable=True)
+    final_card_name = Column(String(255), nullable=True, index=True)
     final_confidence = Column(Float, nullable=True)
     price_usd = Column(Float, nullable=True)
 
@@ -133,6 +138,10 @@ class ScanLog(Base):
 
     created_at = Column(
         DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+    __table_args__ = (
+        Index("ix_scan_logs_user_created", "user_id", "created_at"),
     )
 
     def __repr__(self) -> str:
