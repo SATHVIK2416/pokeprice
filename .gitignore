@@ -10,10 +10,27 @@
 # Python
 __pycache__/
 *.py[cod]
+*.pyc
 venv/
 .venv/
 env/
 .env
+.env.*
+!.env.example
+.pytest_cache/
+.ruff_cache/
+
+# Coverage artifacts (Python & JS)
+.coverage
+htmlcov/
+coverage/
+*.lcov
+
+# Databases / local state (never commit PII or scan history)
+*.db
+*.sqlite
+*.sqlite3
+backend/pokeprice.db
 
 # Node / JS
 node_modules/
@@ -26,6 +43,11 @@ yarn-error.log
 dist/
 web-build/
 
+# Android signing
+release.keystore
+*.jks
+mobile-app/android/app/release.keystore
+
 # Training Data (Large files)
 training/data/
 training/data_aug/
@@ -34,11 +56,21 @@ training/checkpoints/
 training/runs/
 
 # Model Artifacts
-# backend/model/*.pt
-# backend/model/*.pth
+backend/model/*.pt
+backend/model/*.pth
+backend/model/*.safetensors
+backend/model/*.sha256
+*.pt
+*.pth
+*.safetensors
 
 # User Uploads
 uploaded_image_*
 
 # Gemini Agent config & skills
 .agents/
+
+# Local tooling, docs & agent automation metadata
+PROJECT.md
+skills-lock.json
+.github/modernize/
